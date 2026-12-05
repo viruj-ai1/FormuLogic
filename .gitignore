@@ -1,0 +1,9 @@
+backend/qbd_doe.db
+backend/qbd_doe.db-*
+backend/.venv/
+frontend/node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env

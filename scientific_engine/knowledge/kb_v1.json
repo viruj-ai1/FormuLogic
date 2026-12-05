@@ -1,0 +1,342 @@
+{
+  "version": "1.0.0",
+  "entries": [
+    {
+      "cqa_type": "Assay / Purity",
+      "factors": [
+        {
+          "factor_name": "Reaction temperature",
+          "unit_operation": "Chemical Reaction",
+          "mechanism": "Higher temperature accelerates desired reaction rate but can also accelerate side-reactions and thermal degradation.",
+          "typical_range": "20 - 110",
+          "units": "°C",
+          "risk_level": "High",
+          "source": "ICH Q11",
+          "confidence": "high",
+          "safety_constraints": [
+            {"constraint_type": "upper_bound", "limit_param": "solvent_bp", "description": "Must stay below solvent boiling point (unless pressurized)."},
+            {"constraint_type": "upper_bound", "limit_param": "degradation_temp", "description": "Must stay below API/intermediate thermal degradation temperature."}
+          ]
+        },
+        {
+          "factor_name": "Reaction time",
+          "unit_operation": "Chemical Reaction",
+          "mechanism": "Insufficient time leaves unreacted starting material; excessive hold time increases secondary impurity formation.",
+          "typical_range": "1 - 24",
+          "units": "h",
+          "risk_level": "High",
+          "source": "ICH Q11",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Stoichiometry / equivalents",
+          "unit_operation": "Chemical Reaction",
+          "mechanism": "Sub-stoichiometric reagent limits conversion; excess reagent can drive over-reaction or residual reagent carryover.",
+          "typical_range": "1.0 - 1.5",
+          "units": "eq",
+          "risk_level": "High",
+          "source": "textbook",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Catalyst loading",
+          "unit_operation": "Chemical Reaction",
+          "mechanism": "Controls reaction rate and selectivity; excessive loading increases residual metal/ligand purge burden.",
+          "typical_range": "0.1 - 5.0",
+          "units": "mol%",
+          "risk_level": "Medium",
+          "source": "textbook",
+          "confidence": "medium",
+          "safety_constraints": []
+        }
+      ]
+    },
+    {
+      "cqa_type": "Specific Impurities",
+      "factors": [
+        {
+          "factor_name": "Reagent addition rate",
+          "unit_operation": "Chemical Reaction",
+          "mechanism": "Rapid addition causes local concentration spikes and exotherms, forming regioisomers or dimer impurities.",
+          "typical_range": "0.2 - 2.0",
+          "units": "h",
+          "risk_level": "High",
+          "source": "ICH Q11",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Reaction pH",
+          "unit_operation": "Chemical Reaction",
+          "mechanism": "pH shifts alter protonation state and nucleophilicity, driving hydrolysis or epimerization impurities.",
+          "typical_range": "4.0 - 9.0",
+          "units": "pH",
+          "risk_level": "High",
+          "source": "textbook",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Quench temperature",
+          "unit_operation": "Quenching",
+          "mechanism": "Uncontrolled exotherm during quench promotes hydrolysis or oxidative impurity formation.",
+          "typical_range": "0 - 25",
+          "units": "°C",
+          "risk_level": "High",
+          "source": "expert rule - needs review",
+          "confidence": "medium",
+          "safety_constraints": [
+            {"constraint_type": "upper_bound", "limit_param": "degradation_temp", "description": "Must stay below product degradation temperature."}
+          ]
+        },
+        {
+          "factor_name": "Concentration",
+          "unit_operation": "Chemical Reaction",
+          "mechanism": "Higher concentration increases bimolecular side-reactions and viscosity.",
+          "typical_range": "5 - 25",
+          "units": "wt%",
+          "risk_level": "Medium",
+          "source": "textbook",
+          "confidence": "medium",
+          "safety_constraints": []
+        }
+      ]
+    },
+    {
+      "cqa_type": "Particle Size / PSD",
+      "factors": [
+        {
+          "factor_name": "Cooling rate",
+          "unit_operation": "Crystallization",
+          "mechanism": "Fast cooling increases supersaturation rapidly, favoring nucleation over growth and producing fines.",
+          "typical_range": "0.1 - 1.0",
+          "units": "°C/min",
+          "risk_level": "High",
+          "source": "ICH Q11",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Antisolvent addition rate",
+          "unit_operation": "Crystallization",
+          "mechanism": "High addition rate creates local supersaturation spikes, leading to small crystals and agglomeration.",
+          "typical_range": "0.5 - 4.0",
+          "units": "h",
+          "risk_level": "High",
+          "source": "textbook",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Agitation speed",
+          "unit_operation": "Crystallization",
+          "mechanism": "High shear causes secondary nucleation and crystal breakage; low agitation causes poor mixing and broad PSD.",
+          "typical_range": "100 - 400",
+          "units": "rpm",
+          "risk_level": "Medium",
+          "source": "textbook",
+          "confidence": "medium",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Seed loading",
+          "unit_operation": "Crystallization",
+          "mechanism": "Provides controlled surface area for crystal growth, suppressing uncontrolled spontaneous nucleation.",
+          "typical_range": "0.5 - 5.0",
+          "units": "wt%",
+          "risk_level": "High",
+          "source": "ICH Q11",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Supersaturation",
+          "unit_operation": "Crystallization",
+          "mechanism": "Drives nucleation vs growth balance; excessive supersaturation narrows metastable zone margin.",
+          "typical_range": "1.1 - 2.0",
+          "units": "S",
+          "risk_level": "High",
+          "source": "textbook",
+          "confidence": "medium",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Milling speed",
+          "unit_operation": "Milling",
+          "mechanism": "Higher tip speed increases impact energy, reducing D50/D90 particle size.",
+          "typical_range": "2000 - 8000",
+          "units": "rpm",
+          "risk_level": "High",
+          "source": "expert rule - needs review",
+          "confidence": "medium",
+          "safety_constraints": []
+        }
+      ]
+    },
+    {
+      "cqa_type": "Polymorphic Form",
+      "factors": [
+        {
+          "factor_name": "Solvent system",
+          "unit_operation": "Crystallization",
+          "mechanism": "Solvent polarity and hydrogen-bonding govern solvate formation and relative polymorph stability.",
+          "typical_range": "0 - 100",
+          "units": "%v/v",
+          "risk_level": "High",
+          "source": "ICH Q11",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Cooling profile",
+          "unit_operation": "Crystallization",
+          "mechanism": "Rapid cooling can trap a kinetic metastable polymorph instead of the desired thermodynamic form.",
+          "typical_range": "0.1 - 0.5",
+          "units": "°C/min",
+          "risk_level": "High",
+          "source": "textbook",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Seeding",
+          "unit_operation": "Crystallization",
+          "mechanism": "Seeding with the target polymorph templates crystal growth and prevents undesired form nucleation.",
+          "typical_range": "1.0 - 5.0",
+          "units": "wt%",
+          "risk_level": "High",
+          "source": "ICH Q11",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Drying temperature",
+          "unit_operation": "Drying",
+          "mechanism": "Elevated drying temperature can desolvate hydrates/solvates or induce solid-state polymorphic conversion.",
+          "typical_range": "30 - 70",
+          "units": "°C",
+          "risk_level": "Medium",
+          "source": "expert rule - needs review",
+          "confidence": "medium",
+          "safety_constraints": [
+            {"constraint_type": "upper_bound", "limit_param": "degradation_temp", "description": "Must stay below thermal degradation / melt temperature."}
+          ]
+        }
+      ]
+    },
+    {
+      "cqa_type": "Residual Solvents & Water Content",
+      "factors": [
+        {
+          "factor_name": "Drying temperature",
+          "unit_operation": "Drying",
+          "mechanism": "Higher temperature increases solvent vapor pressure and diffusion rate out of crystals.",
+          "typical_range": "35 - 80",
+          "units": "°C",
+          "risk_level": "High",
+          "source": "ICH Q11",
+          "confidence": "high",
+          "safety_constraints": [
+            {"constraint_type": "upper_bound", "limit_param": "degradation_temp", "description": "Must stay below API degradation temperature."}
+          ]
+        },
+        {
+          "factor_name": "Drying duration",
+          "unit_operation": "Drying",
+          "mechanism": "Longer drying reduces residual solvent/moisture toward equilibrium.",
+          "typical_range": "4 - 24",
+          "units": "h",
+          "risk_level": "Medium",
+          "source": "textbook",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Vacuum pressure",
+          "unit_operation": "Drying",
+          "mechanism": "Lower pressure lowers solvent boiling point, enabling gentler drying.",
+          "typical_range": "5 - 100",
+          "units": "mbar",
+          "risk_level": "High",
+          "source": "textbook",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Washing volume",
+          "unit_operation": "Filtration & Washing",
+          "mechanism": "Displaces mother liquor containing high-boiling reaction solvents with a volatile wash solvent.",
+          "typical_range": "1 - 3",
+          "units": "cake vol",
+          "risk_level": "Medium",
+          "source": "expert rule - needs review",
+          "confidence": "medium",
+          "safety_constraints": []
+        }
+      ]
+    },
+    {
+      "cqa_type": "Color / Appearance",
+      "factors": [
+        {
+          "factor_name": "Drying temperature",
+          "unit_operation": "Drying",
+          "mechanism": "Thermal stress or trace oxidation during drying can cause yellowing or discoloration.",
+          "typical_range": "30 - 65",
+          "units": "°C",
+          "risk_level": "Medium",
+          "source": "expert rule - needs review",
+          "confidence": "low",
+          "safety_constraints": [
+            {"constraint_type": "upper_bound", "limit_param": "degradation_temp", "description": "Must stay below degradation temperature."}
+          ]
+        }
+      ]
+    },
+    {
+      "cqa_type": "Bulk Density",
+      "factors": [
+        {
+          "factor_name": "Milling speed",
+          "unit_operation": "Milling",
+          "mechanism": "Changes particle morphology and fines fraction, directly altering powder packing and bulk density.",
+          "typical_range": "2000 - 7000",
+          "units": "rpm",
+          "risk_level": "Medium",
+          "source": "expert rule - needs review",
+          "confidence": "medium",
+          "safety_constraints": []
+        }
+      ]
+    },
+    {
+      "cqa_type": "Yield",
+      "factors": [
+        {
+          "factor_name": "Reaction time",
+          "unit_operation": "Chemical Reaction",
+          "mechanism": "Ensures complete conversion of limiting reagent before workup.",
+          "typical_range": "2 - 16",
+          "units": "h",
+          "risk_level": "High",
+          "source": "textbook",
+          "confidence": "high",
+          "safety_constraints": []
+        },
+        {
+          "factor_name": "Crystallization temperature",
+          "unit_operation": "Crystallization",
+          "mechanism": "Lower end-point temperature reduces mother-liquor solubility losses, increasing isolated yield.",
+          "typical_range": "-10 - 20",
+          "units": "°C",
+          "risk_level": "High",
+          "source": "textbook",
+          "confidence": "high",
+          "safety_constraints": []
+        }
+      ]
+    }
+  ]
+}

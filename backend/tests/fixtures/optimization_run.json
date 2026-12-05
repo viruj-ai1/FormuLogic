@@ -1,0 +1,19 @@
+[
+  {
+    "overall_desirability": 0.5891,
+    "coded_settings": {
+      "A": 0.704,
+      "B": -0.264
+    },
+    "actual_settings": {
+      "A": 44.073,
+      "B": 2.472
+    },
+    "predicted_responses": {
+      "Y1": 86.7827
+    },
+    "individual_desirabilities": {
+      "Y1": 0.5891
+    }
+  }
+]

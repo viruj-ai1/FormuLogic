@@ -1,0 +1,94 @@
+{
+  "rows": [
+    [
+      -1.0,
+      -1.0,
+      0.0
+    ],
+    [
+      -1.0,
+      1.0,
+      0.0
+    ],
+    [
+      1.0,
+      -1.0,
+      0.0
+    ],
+    [
+      1.0,
+      1.0,
+      0.0
+    ],
+    [
+      -1.0,
+      0.0,
+      -1.0
+    ],
+    [
+      -1.0,
+      0.0,
+      1.0
+    ],
+    [
+      1.0,
+      0.0,
+      -1.0
+    ],
+    [
+      1.0,
+      0.0,
+      1.0
+    ],
+    [
+      0.0,
+      -1.0,
+      -1.0
+    ],
+    [
+      0.0,
+      -1.0,
+      1.0
+    ],
+    [
+      0.0,
+      1.0,
+      -1.0
+    ],
+    [
+      0.0,
+      1.0,
+      1.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0
+    ]
+  ],
+  "center_points": 3,
+  "evaluation": {
+    "num_runs": 15,
+    "num_coefficients": 10,
+    "residual_df": 5,
+    "center_points": 3,
+    "replicates": 0,
+    "estimable": true,
+    "d_efficiency": 36.64,
+    "max_effect_correlation": 0.5,
+    "avg_prediction_variance": 0.667,
+    "max_prediction_variance": 0.75,
+    "aliasing_summary": "Moderate correlation between effects",
+    "power_summary": "Moderate (65-85%)"
+  }
+}

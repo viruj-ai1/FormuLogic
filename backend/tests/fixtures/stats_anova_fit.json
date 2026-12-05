@@ -1,0 +1,263 @@
+{
+  "response_code": "Y1",
+  "transformation": "None",
+  "preprocessing": {
+    "total_runs": 11,
+    "valid_runs": 11,
+    "missing_runs": [],
+    "matrix_rank": 6,
+    "num_terms": 6,
+    "estimable": true,
+    "pure_error_df": 2
+  },
+  "anova": {
+    "ss_model": 254.7358,
+    "df_model": 5,
+    "ms_model": 50.9472,
+    "f_model": 1659.197,
+    "p_model": 0.0,
+    "ss_residual": 0.1535,
+    "df_residual": 5,
+    "ms_residual": 0.0307,
+    "ss_total": 254.8893,
+    "df_total": 10,
+    "ss_pure_error": 0.1067,
+    "df_pure_error": 2,
+    "ss_lack_of_fit": 0.0469,
+    "df_lack_of_fit": 3,
+    "f_lack_of_fit": 0.293,
+    "p_lack_of_fit": 0.8314
+  },
+  "quality": {
+    "r2": 0.9994,
+    "adj_r2": 0.9988,
+    "pred_r2": 0.9978,
+    "rmse": 0.1752,
+    "shapiro_p": 0.2085,
+    "durbin_watson": 2.794,
+    "boxcox_lambda": 16.23
+  },
+  "coefficients": [
+    {
+      "term": "Intercept",
+      "estimate": 84.9333,
+      "std_error": 0.1012,
+      "t_value": 839.514,
+      "p_value": 0.0,
+      "ss_type3": null,
+      "f_type3": null,
+      "vif": null
+    },
+    {
+      "term": "A",
+      "estimate": 4.5707,
+      "std_error": 0.062,
+      "t_value": 73.771,
+      "p_value": 0.0,
+      "ss_type3": 167.1059,
+      "f_type3": 5442.14,
+      "vif": 1.0
+    },
+    {
+      "term": "B",
+      "estimate": -1.8293,
+      "std_error": 0.062,
+      "t_value": -29.524,
+      "p_value": 0.0,
+      "ss_type3": 26.7659,
+      "f_type3": 871.685,
+      "vif": 1.0
+    },
+    {
+      "term": "A*B",
+      "estimate": 1.5,
+      "std_error": 0.0876,
+      "t_value": 17.12,
+      "p_value": 0.0,
+      "ss_type3": 9.0,
+      "f_type3": 293.103,
+      "vif": 1.0
+    },
+    {
+      "term": "A^2",
+      "estimate": -2.9667,
+      "std_error": 0.0738,
+      "t_value": -40.224,
+      "p_value": 0.0,
+      "ss_type3": 49.68,
+      "f_type3": 1617.929,
+      "vif": 1.09
+    },
+    {
+      "term": "B^2",
+      "estimate": -1.4667,
+      "std_error": 0.0738,
+      "t_value": -19.886,
+      "p_value": 0.0,
+      "ss_type3": 12.1424,
+      "f_type3": 395.442,
+      "vif": 1.09
+    }
+  ],
+  "normal_plot": [
+    {
+      "theoretical_q": -1.691,
+      "std_residual": -0.932
+    },
+    {
+      "theoretical_q": -1.097,
+      "std_residual": -0.932
+    },
+    {
+      "theoretical_q": -0.748,
+      "std_residual": -0.932
+    },
+    {
+      "theoretical_q": -0.473,
+      "std_residual": -0.932
+    },
+    {
+      "theoretical_q": -0.23,
+      "std_residual": -0.386
+    },
+    {
+      "theoretical_q": 0.0,
+      "std_residual": -0.386
+    },
+    {
+      "theoretical_q": 0.23,
+      "std_residual": 0.386
+    },
+    {
+      "theoretical_q": 0.473,
+      "std_residual": 0.386
+    },
+    {
+      "theoretical_q": 0.748,
+      "std_residual": 0.932
+    },
+    {
+      "theoretical_q": 1.097,
+      "std_residual": 0.932
+    },
+    {
+      "theoretical_q": 1.691,
+      "std_residual": 1.864
+    }
+  ],
+  "diagnostics": [
+    {
+      "run_id": "R01",
+      "run_order": 1,
+      "actual": 79.3,
+      "predicted": 79.2586,
+      "residual": 0.0414,
+      "std_residual": 0.386,
+      "leverage": 0.625,
+      "cooks_d": 0.041
+    },
+    {
+      "run_id": "R02",
+      "run_order": 2,
+      "actual": 72.7,
+      "predicted": 72.6,
+      "residual": 0.1,
+      "std_residual": 0.932,
+      "leverage": 0.625,
+      "cooks_d": 0.241
+    },
+    {
+      "run_id": "R03",
+      "run_order": 3,
+      "actual": 85.3,
+      "predicted": 85.4,
+      "residual": -0.1,
+      "std_residual": -0.932,
+      "leverage": 0.625,
+      "cooks_d": 0.241
+    },
+    {
+      "run_id": "R04",
+      "run_order": 4,
+      "actual": 84.7,
+      "predicted": 84.7414,
+      "residual": -0.0414,
+      "std_residual": -0.386,
+      "leverage": 0.625,
+      "cooks_d": 0.041
+    },
+    {
+      "run_id": "R05",
+      "run_order": 5,
+      "actual": 72.4388,
+      "predicted": 72.5388,
+      "residual": -0.1,
+      "std_residual": -0.932,
+      "leverage": 0.625,
+      "cooks_d": 0.241
+    },
+    {
+      "run_id": "R06",
+      "run_order": 6,
+      "actual": 85.5648,
+      "predicted": 85.4648,
+      "residual": 0.1,
+      "std_residual": 0.932,
+      "leverage": 0.625,
+      "cooks_d": 0.241
+    },
+    {
+      "run_id": "R07",
+      "run_order": 7,
+      "actual": 84.6289,
+      "predicted": 84.5875,
+      "residual": 0.0414,
+      "std_residual": 0.386,
+      "leverage": 0.625,
+      "cooks_d": 0.041
+    },
+    {
+      "run_id": "R08",
+      "run_order": 8,
+      "actual": 79.3729,
+      "predicted": 79.4143,
+      "residual": -0.0414,
+      "std_residual": -0.386,
+      "leverage": 0.625,
+      "cooks_d": 0.041
+    },
+    {
+      "run_id": "R09",
+      "run_order": 9,
+      "actual": 84.8,
+      "predicted": 84.9333,
+      "residual": -0.1333,
+      "std_residual": -0.932,
+      "leverage": 0.333,
+      "cooks_d": 0.072
+    },
+    {
+      "run_id": "R10",
+      "run_order": 10,
+      "actual": 85.2,
+      "predicted": 84.9333,
+      "residual": 0.2667,
+      "std_residual": 1.864,
+      "leverage": 0.333,
+      "cooks_d": 0.289
+    },
+    {
+      "run_id": "R11",
+      "run_order": 11,
+      "actual": 84.8,
+      "predicted": 84.9333,
+      "residual": -0.1333,
+      "std_residual": -0.932,
+      "leverage": 0.333,
+      "cooks_d": 0.072
+    }
+  ],
+  "interpretations": [
+    "Overall model is statistically significant (p = 0.0000)."
+  ]
+}

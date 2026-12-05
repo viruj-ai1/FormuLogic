@@ -1,0 +1,43 @@
+{
+  "rows": [
+    [
+      -1.0,
+      -1.0
+    ],
+    [
+      -1.0,
+      1.0
+    ],
+    [
+      1.0,
+      -1.0
+    ],
+    [
+      1.0,
+      1.0
+    ],
+    [
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0
+    ]
+  ],
+  "center_points": 2,
+  "evaluation": {
+    "num_runs": 6,
+    "num_coefficients": 4,
+    "residual_df": 2,
+    "center_points": 2,
+    "replicates": 0,
+    "estimable": true,
+    "d_efficiency": 73.78,
+    "max_effect_correlation": 0.0,
+    "avg_prediction_variance": 0.667,
+    "max_prediction_variance": 0.917,
+    "aliasing_summary": "Minimal / Orthogonal",
+    "power_summary": "Low (increase runs)"
+  }
+}
