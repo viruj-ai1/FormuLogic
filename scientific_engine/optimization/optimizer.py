@@ -1,10 +1,78 @@
 """Desirability Optimization, Design Space & Monte Carlo Robustness."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+import re
 import numpy as np
 from scipy.optimize import minimize
+from scipy.stats import qmc
 
 from scientific_engine.prediction.predictor import _eval_model_row
+
+_NUM_RE = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
+_RANGE_RE = re.compile(
+    r"([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*(?:-|–|—|\bto\b)\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)",
+    re.IGNORECASE,
+)
+
+
+def coded_to_actual(coded: float, factor: Dict[str, Any]) -> float:
+    """Convert a coded factor value (-1..+1) to actual units."""
+    lo = factor["low_level"] if factor.get("low_level") is not None else -1.0
+    hi = factor["high_level"] if factor.get("high_level") is not None else 1.0
+    ctr = factor["center_level"] if factor.get("center_level") is not None else (lo + hi) / 2.0
+    half = (hi - lo) / 2.0
+    return ctr + coded * half
+
+
+def actual_to_coded(actual: float, factor: Dict[str, Any]) -> float:
+    """Convert an actual factor value to coded units (-1..+1)."""
+    lo = factor["low_level"] if factor.get("low_level") is not None else -1.0
+    hi = factor["high_level"] if factor.get("high_level") is not None else 1.0
+    ctr = factor["center_level"] if factor.get("center_level") is not None else (lo + hi) / 2.0
+    half = (hi - lo) / 2.0
+    if half == 0:
+        return 0.0
+    return (actual - ctr) / half
+
+
+def _parse_spec_bounds(resp: Dict[str, Any]) -> Tuple[str, Optional[float], Optional[float], Optional[float]]:
+    """Derive (mode, low, high, target) from CQA acceptance_criteria or numeric spec limits."""
+    spec_text = resp.get("acceptance_criteria") or resp.get("spec")
+    lo = resp.get("lower_spec")
+    hi = resp.get("upper_spec")
+    tgt = resp.get("target_value")
+
+    if isinstance(spec_text, str) and spec_text.strip():
+        s = spec_text.strip()
+        if re.search(r"\bNLT\b|>=|≥", s, re.IGNORECASE):
+            m = _NUM_RE.search(s)
+            if m:
+                return "NLT", float(m.group(0)), hi, tgt
+        elif re.search(r"\bNMT\b|<=|≤", s, re.IGNORECASE):
+            m = _NUM_RE.search(s)
+            if m:
+                return "NMT", lo, float(m.group(0)), tgt
+        else:
+            rm = _RANGE_RE.search(s)
+            if rm:
+                r_lo, r_hi = float(rm.group(1)), float(rm.group(2))
+                if r_lo > r_hi:
+                    r_lo, r_hi = r_hi, r_lo
+                return "Range", r_lo, r_hi, (r_lo + r_hi) / 2.0
+            if re.search(r"\btarget\b", s, re.IGNORECASE):
+                m = _NUM_RE.search(s)
+                if m:
+                    t_val = float(m.group(0))
+                    return "Target", lo, hi, t_val
+
+    if lo is not None and hi is not None:
+        return "Range", float(lo), float(hi), float(tgt) if tgt is not None else (float(lo) + float(hi)) / 2.0
+    if lo is not None:
+        return "NLT", float(lo), None, tgt
+    if hi is not None:
+        return "NMT", None, float(hi), tgt
+
+    return "None", None, None, None
 
 
 def _desirability(
@@ -14,102 +82,151 @@ def _desirability(
     high: Optional[float],
     target: Optional[float],
 ) -> float:
-    lo = low if low is not None else y - 10.0
-    hi = high if high is not None else y + 10.0
-    if hi <= lo:
-        hi = lo + 1.0
-
-    if goal == "Maximize":
+    """Derringer-Suich individual desirability from spec bounds."""
+    mode = (goal or "").strip()
+    if mode in ("NLT", "Maximize") and low is not None:
+        lo = float(low)
+        hi = float(high) if high is not None and high > lo else lo + max(1.0, abs(lo) * 0.1)
         if y <= lo:
             return 0.0
         if y >= hi:
             return 1.0
         return (y - lo) / (hi - lo)
-    if goal == "Minimize":
+
+    if mode in ("NMT", "Minimize") and high is not None:
+        hi = float(high)
+        lo = float(low) if low is not None and low < hi else (0.0 if hi > 0 else hi - max(1.0, abs(hi) * 0.1))
         if y <= lo:
             return 1.0
         if y >= hi:
             return 0.0
         return (hi - y) / (hi - lo)
-    if goal == "Target":
-        tgt = target if target is not None else (lo + hi) / 2.0
+
+    if low is not None and high is not None:
+        lo, hi = float(low), float(high)
+        if hi <= lo:
+            return 1.0 if abs(y - lo) <= 1e-9 else 0.0
+        tgt = float(target) if target is not None else (lo + hi) / 2.0
         if y < lo or y > hi:
             return 0.0
         if y <= tgt:
             return (y - lo) / max(1e-9, tgt - lo)
         return (hi - y) / max(1e-9, hi - tgt)
-    # Within range
-    return 1.0 if (lo <= y <= hi) else 0.0
+
+    if target is not None:
+        tgt = float(target)
+        span = max(1.0, abs(tgt) * 0.1)
+        lo, hi = tgt - span, tgt + span
+        if y < lo or y > hi:
+            return 0.0
+        if y <= tgt:
+            return (y - lo) / max(1e-9, tgt - lo)
+        return (hi - y) / max(1e-9, hi - tgt)
+
+    return 1.0
 
 
 def optimize_desirability(
     factors: List[Dict[str, Any]],
     responses: List[Dict[str, Any]],
     models_by_resp: Dict[str, Dict[str, float]],
-    n_starts: int = 25,
+    n_starts: int = 50,
     seed: int = 42,
 ) -> List[Dict[str, Any]]:
     """Multi-start L-BFGS-B numerical optimization of Derringer-Suich desirability."""
-    rng = np.random.default_rng(seed)
     k = len(factors)
     factor_codes = [f["code"] for f in factors]
     bounds = [(-1.0, 1.0)] * k
+    n_lhs = max(50, n_starts)
+
+    spec_cache = {resp["code"]: _parse_spec_bounds(resp) for resp in responses}
 
     def eval_point(c_list: List[float]):
-        preds = {}
-        d_vals = {}
-        weights = []
-        d_list = []
+        preds: Dict[str, float] = {}
+        d_vals: Dict[str, float] = {}
+        weights: List[float] = []
+        d_list: List[float] = []
+        violated: List[str] = []
+
         for resp in responses:
             code = resp["code"]
             if code not in models_by_resp:
                 continue
             y_pred = _eval_model_row(c_list, factor_codes, models_by_resp[code])
             preds[code] = round(y_pred, 4)
-            d_i = _desirability(
-                y_pred,
-                resp["goal"],
-                resp.get("lower_spec"),
-                resp.get("upper_spec"),
-                resp.get("target_value"),
-            )
+
+            mode, lo, hi, tgt = spec_cache[code]
+            d_i = _desirability(y_pred, mode, lo, hi, tgt)
             d_vals[code] = round(d_i, 4)
-            w_i = float(resp.get("weight", 3) or 3)
+
+            if (lo is not None and y_pred < lo) or (hi is not None and y_pred > hi):
+                violated.append(code)
+
+            w_i = float(resp.get("importance") or resp.get("weight") or 1.0)
             d_list.append(max(1e-6, d_i) ** w_i)
             weights.append(w_i)
+
         if not weights:
-            return 0.0, preds, d_vals
-        overall_d = float(np.prod(d_list) ** (1.0 / sum(weights)))
-        if any(v == 0.0 for v in d_vals.values()):
-            overall_d = 0.0
-        return overall_d, preds, d_vals
+            return 0.0, 0.0, preds, d_vals, violated
+        smooth_d = float(np.prod(d_list) ** (1.0 / sum(weights)))
+        overall_d = 0.0 if any(v == 0.0 for v in d_vals.values()) else smooth_d
+        return overall_d, smooth_d, preds, d_vals, violated
 
-    def neg_desirability(x: np.ndarray) -> float:
-        d, _, _ = eval_point(x.tolist())
-        return -d
+    def neg_objective(x: np.ndarray) -> float:
+        overall_d, smooth_d, _, _, _ = eval_point(x.tolist())
+        return -(overall_d if overall_d > 0.0 else smooth_d * 0.5)
 
-    starts = rng.uniform(-1.0, 1.0, size=(n_starts, k))
-    scored = []
+    sampler = qmc.LatinHypercube(d=k, seed=seed)
+    lhs_unit = sampler.random(n=n_lhs)
+    lhs_coded = 2.0 * lhs_unit - 1.0
+    center = np.zeros((1, k))
+    starts = np.vstack([center, lhs_coded])
+
+    # Precompute fallback model ranges for responses without explicit spec limits
+    # so desirability is never flat (constant 1.0) across the design space.
+    spec_cache = {resp["code"]: _parse_spec_bounds(resp) for resp in responses}
+    for resp in responses:
+        code = resp["code"]
+        if code not in models_by_resp:
+            continue
+        mode, lo, hi, tgt = spec_cache[code]
+        if mode == "None" and lo is None and hi is None and tgt is None:
+            sample_vals = [
+                _eval_model_row(pt.tolist(), factor_codes, models_by_resp[code])
+                for pt in starts
+            ]
+            y_min, y_max = float(min(sample_vals)), float(max(sample_vals))
+            if y_max - y_min > 1e-9:
+                pad = 0.5 * (y_max - y_min)
+                lo_pad, hi_pad = y_min - pad, y_max + pad
+                goal_raw = str(resp.get("goal") or "").strip().lower()
+                if "min" in goal_raw or "lower" in goal_raw:
+                    spec_cache[code] = ("Minimize", lo_pad, hi_pad, None)
+                elif "target" in goal_raw:
+                    mid = 0.5 * (y_min + y_max)
+                    spec_cache[code] = ("Range", lo_pad, hi_pad, mid)
+                else:
+                    spec_cache[code] = ("Maximize", lo_pad, hi_pad, None)
+
+    scored: List[Dict[str, Any]] = []
     seen_keys = set()
 
     for x0 in starts:
-        res = minimize(neg_desirability, x0, method="L-BFGS-B", bounds=bounds)
+        res = minimize(neg_objective, x0, method="L-BFGS-B", bounds=bounds)
         c_list = np.clip(res.x, -1.0, 1.0).tolist()
         key = tuple(round(v, 2) for v in c_list)
         if key in seen_keys:
             continue
         seen_keys.add(key)
-        overall_d, preds, d_vals = eval_point(c_list)
+        overall_d, _, preds, d_vals, violated = eval_point(c_list)
         if not preds:
             continue
 
-        actual = {}
-        for idx, f in enumerate(factors):
-            lo = f["low_level"] if f["low_level"] is not None else -1.0
-            hi = f["high_level"] if f["high_level"] is not None else 1.0
-            ctr = f["center_level"] if f["center_level"] is not None else (lo + hi) / 2.0
-            half = (hi - lo) / 2.0
-            actual[f["code"]] = round(ctr + c_list[idx] * half, 3)
+        actual = {
+            f["code"]: round(coded_to_actual(c_list[idx], f), 3)
+            for idx, f in enumerate(factors)
+        }
+        all_specs_met = len(violated) == 0
 
         scored.append(
             {
@@ -118,11 +235,18 @@ def optimize_desirability(
                 "actual_settings": actual,
                 "predicted_responses": preds,
                 "individual_desirabilities": d_vals,
+                "all_specs_met": all_specs_met,
+                "violated_responses": violated,
+                "infeasible_within_design_space": not all_specs_met,
+                "seed": seed,
             }
         )
 
-    scored.sort(key=lambda x: x["overall_desirability"], reverse=True)
-    return scored[:5]
+    scored.sort(key=lambda x: (x["all_specs_met"], x["overall_desirability"]), reverse=True)
+    top_3 = scored[:3]
+    if top_3 and not any(s["all_specs_met"] for s in top_3):
+        top_3[0]["infeasible_within_design_space"] = True
+    return top_3
 
 
 def run_monte_carlo_robustness(

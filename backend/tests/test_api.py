@@ -37,16 +37,16 @@ def test_product_project_unit_operation_flow():
             "name": "Fosravuconazole API Development",
             "development_stage": "Process development",
             "objective": "Optimize synthesis process",
-            "dosage_form": "Oral capsule",
-            "scale": "Laboratory",
             "owner": "Dr. Sharma",
-            "version": "1.0",
         },
     )
     assert r.status_code == 201
     project = r.json()
     prid = project["id"]
     assert project["product_id"] == pid
+    assert project["scale"] == "Laboratory"
+    assert project["version"] == "1.0"
+    assert project["dosage_form"] == ""
 
     # 3. Add Unit Operations
     r1 = client.post(

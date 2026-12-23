@@ -54,7 +54,7 @@ function getInitials(name: string): string {
 function getBadgeStyle(action: string): string {
   const lower = action.toLowerCase();
   if (lower.includes('matrix') || lower.includes('generated')) {
-    return 'bg-indigo-50 text-indigo-700 border-indigo-200/70';
+    return 'bg-[var(--color-primary-soft)] text-[var(--color-primary)] border-[var(--color-primary-border)]';
   }
   if (lower.includes('approv')) {
     return 'bg-emerald-50 text-emerald-700 border-emerald-200/70';
@@ -65,7 +65,7 @@ function getBadgeStyle(action: string): string {
   if (lower.includes('reject')) {
     return 'bg-rose-50 text-rose-700 border-rose-200/70';
   }
-  return 'bg-slate-100 text-slate-700 border-slate-200/80';
+  return 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border-[var(--border)]';
 }
 
 function formatDiffValue(v: unknown): string {
@@ -150,29 +150,29 @@ export const StudyAuditDrawer: React.FC<{
       <Dialog.Trigger asChild>
         <button
           type="button"
-          className="btn-press inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200/90 bg-white text-slate-700 text-xs font-semibold hover:border-indigo-300 hover:text-indigo-700 cursor-pointer"
+          className="btn-press inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-card)] text-[var(--text-secondary)] text-xs font-semibold hover:border-[var(--color-primary-border)] hover:text-[var(--color-primary)] cursor-pointer"
         >
-          <History className="w-3.5 h-3.5 text-slate-500" />
+          <History className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
           <span>Audit Trail</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums">
+          <span className="px-1.5 py-0.5 rounded-full bg-[var(--surface-subtle)] text-[var(--text-secondary)] text-[10px] font-bold tabular-nums">
             {timeline.length}
           </span>
         </button>
       </Dialog.Trigger>
 
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-md backdrop-blur-xl bg-white/95 border-l border-slate-200/90 shadow-2xl p-6 overflow-y-auto animate-step-in">
-          <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/80 mb-5">
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px]" />
+        <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-md backdrop-blur-xl bg-[var(--surface-card)] border-l border-[var(--border)] shadow-2xl p-6 overflow-y-auto animate-step-in">
+          <div className="flex items-start justify-between gap-3 pb-4 border-b border-[var(--border)] mb-5">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-[var(--color-primary-soft)] border border-[var(--color-primary-border)] text-[var(--color-primary)] flex items-center justify-center shrink-0">
                 <History className="w-4 h-4" />
               </div>
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-primary)]">
                   QbD / GMP Traceability
                 </div>
-                <Dialog.Title className="text-base font-bold text-slate-900">
+                <Dialog.Title className="text-base font-bold text-[var(--text-primary)]">
                   Study Activity &amp; Audit Trail
                 </Dialog.Title>
               </div>
@@ -182,7 +182,7 @@ export const StudyAuditDrawer: React.FC<{
               <button
                 type="button"
                 aria-label="Close audit trail"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -197,7 +197,7 @@ export const StudyAuditDrawer: React.FC<{
             {/* Vertical Timeline Connector Line */}
             <div
               aria-hidden="true"
-              className="absolute left-[11px] top-2 bottom-2 w-px bg-slate-200"
+              className="absolute left-[11px] top-2 bottom-2 w-px bg-[var(--surface-subtle)]"
             />
 
             {timeline.map((ev) => (
@@ -205,12 +205,12 @@ export const StudyAuditDrawer: React.FC<{
                 {/* User Initials Avatar */}
                 <span
                   title={ev.actor}
-                  className="absolute -left-6 top-0.5 w-6 h-6 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center ring-4 ring-white shadow-2xs"
+                  className="absolute -left-6 top-0.5 w-6 h-6 rounded-full bg-[var(--color-primary)] text-white text-[10px] font-bold flex items-center justify-center ring-4 ring-white shadow-2xs"
                 >
                   {getInitials(ev.actor)}
                 </span>
 
-                <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs space-y-2">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-card)] p-3.5 shadow-2xs space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${getBadgeStyle(
@@ -221,14 +221,14 @@ export const StudyAuditDrawer: React.FC<{
                     </span>
                     <span
                       title={ev.timestamp}
-                      className="text-[11px] text-slate-400 tabular-nums shrink-0"
+                      className="text-[11px] text-[var(--text-secondary)] tabular-nums shrink-0"
                     >
                       {formatRelativeTime(ev.timestamp)}
                     </span>
                   </div>
 
                   {ev.detail && (
-                    <p className="text-xs text-slate-700 leading-relaxed">{ev.detail}</p>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{ev.detail}</p>
                   )}
 
                   {ev.diffs && ev.diffs.length > 0 && (
@@ -236,13 +236,13 @@ export const StudyAuditDrawer: React.FC<{
                       {ev.diffs.map((d, i) => (
                         <span
                           key={i}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200/80 font-mono text-[11px] tabular-nums text-slate-700"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--surface-canvas)] border border-[var(--border)] font-mono text-[11px] tabular-nums text-[var(--text-secondary)]"
                         >
-                          <span className="font-semibold text-slate-900">{d.label}:</span>
+                          <span className="font-semibold text-[var(--text-primary)]">{d.label}:</span>
                           <span className="text-rose-700 line-through decoration-rose-400">
                             {d.before}
                           </span>
-                          <span className="text-slate-400">→</span>
+                          <span className="text-[var(--text-secondary)]">→</span>
                           <span className="text-emerald-700 font-semibold">{d.after}</span>
                         </span>
                       ))}

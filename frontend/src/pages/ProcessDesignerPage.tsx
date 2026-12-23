@@ -151,7 +151,7 @@ export function ProcessDesignerPage({ projectId }: { projectId?: number }) {
                 // ignore
               }
             }}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700"
+            className="rounded-lg border border-[var(--border)] bg-[var(--surface-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)]"
           >
             {products.map((p) => (
               <option key={p.id} value={p.id}>
@@ -171,7 +171,7 @@ export function ProcessDesignerPage({ projectId }: { projectId?: number }) {
               }
             }}
             disabled={projects.length === 0}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 disabled:opacity-50"
+            className="rounded-lg border border-[var(--border)] bg-[var(--surface-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] disabled:opacity-50"
           >
             {projects.length === 0 ? (
               <option value={0}>No projects</option>
@@ -187,16 +187,16 @@ export function ProcessDesignerPage({ projectId }: { projectId?: number }) {
             type="button"
             onClick={handleSave}
             disabled={!selectedProjectId}
-            className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+            className="rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-50 cursor-pointer"
           >
             Save Graph
           </button>
         </div>
       </div>
       {status && <div className="text-sm text-emerald-700">{status}</div>}
-      <div className="h-96 w-full rounded-xl border border-slate-200 bg-white relative">
+      <div className="h-96 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-card)] relative">
         {nodes.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-sm text-slate-500">
+          <div className="flex h-full items-center justify-center text-sm text-[var(--text-secondary)]">
             No unit operations found for the selected project. Add stages in the project&apos;s Process Flow tab first.
           </div>
         ) : (

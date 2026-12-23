@@ -23,7 +23,7 @@ def simulate_api_process(
     rng: random.Random,
 ) -> dict[str, float]:
     """Synthetic API-process simulator (4 CPPs -> Yield, Purity, Impurity, Cost)."""
-    # Normalized coordinates around a sweet spot near Temp=68, pH=6.8, Time=5.5, SolventRatio=0.45
+    # Normalized coordinates around an optimum near Temp=68, pH=6.8, Time=5.5, SolventRatio=0.45
     t_n = (temp - 68.0) / 15.0
     ph_n = (ph - 6.8) / 1.5
     tm_n = (time_h - 5.5) / 2.5

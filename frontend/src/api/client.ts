@@ -8,6 +8,13 @@ export interface Product {
   project_count: number;
 }
 
+export interface ProductDeleteSummary {
+  product_id: number;
+  projects: number;
+  studies: number;
+  data_records: number;
+}
+
 export interface Project {
   id: number;
   product_id: number;
@@ -18,9 +25,15 @@ export interface Project {
   scale: string;
   owner: string;
   version: string;
-  process_flow_approved: boolean;
   created_at: string;
+  updated_at?: string;
+  intended_use?: string;
   unit_operation_count: number;
+  cqa_count?: number;
+  doe_study_count?: number;
+  doe_steps_completed?: number;
+  doe_current_step?: string | null;
+  overall_desirability?: number | null;
 }
 
 export interface UnitOperation {
@@ -269,6 +282,8 @@ export const api = {
   // Products
   listProducts: () => request<Product[]>('/api/products'),
   getProduct: (id: number) => request<Product>(`/api/products/${id}`),
+  getProductDeleteSummary: (id: number) =>
+    request<ProductDeleteSummary>(`/api/products/${id}/delete-summary`),
   createProduct: (data: {
     name: string;
     api_name: string;
@@ -288,10 +303,10 @@ export const api = {
       name: string;
       development_stage: string;
       objective: string;
-      dosage_form: string;
-      scale: string;
+      dosage_form?: string;
+      scale?: string;
       owner: string;
-      version: string;
+      version?: string;
     }
   ) =>
     request<Project>(`/api/products/${productId}/projects`, {
@@ -536,6 +551,23 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+  saveStudyValues: (
+    studyId: number,
+    updates: {
+      run_id: number;
+      response_values?: Record<string, string | number>;
+      observations?: string;
+    }[]
+  ) =>
+    request<{
+      saved_at: string;
+      data_hash: string;
+      completed_runs: number;
+      total_runs: number;
+    }>(`/api/doe-studies/${studyId}/save-values`, {
+      method: 'PUT',
+      body: JSON.stringify({ updates }),
+    }),
   validateDoeData: (studyId: number) =>
     request<{ valid: boolean; issue_count: number; issues: { run_id: string; severity: string; message: string }[] }>(
       `/api/doe-studies/${studyId}/validate-data`,
@@ -623,6 +655,7 @@ export const api = {
     responses: Array<{
       name: string;
       goal: 'maximize' | 'minimize' | 'target';
+      target?: number | null;
       min_limit?: number | null;
       max_limit?: number | null;
       weight?: number;
@@ -669,3 +702,138 @@ export const api = {
   cmoboHistory: (experimentId: number) =>
     request<any[]>(`/optimization/cmobo/history/${experimentId}`),
 };
+
+export interface FactorResponseAnalysis {
+  factors: Array<{ name: string; code?: string; unit: string; low: number | null; high: number | null; factor_type?: string }>;
+  responses: Array<{ name: string; code?: string; unit: string; target: number | null; lsl: number | null; usl: number | null }>;
+  raw_points: Record<string, Record<string, Array<{ x: number | string; y: number; run_id: string }>>>;
+  main_effects: Record<string, Record<string, Array<{ x: number | string; y: number }>>>;
+  effect_sizes: Record<string, Record<string, { effect: number; p_value: number; percent_contribution: number }>>;
+  regression_fit: Record<string, { r2: number; adj_r2: number; pred_r2: number; model_p_value: number }>;
+  trend_lines: Record<string, Record<string, Array<{ x: number | string; y: number }>>>;
+}
+
+export function getFactorResponseAnalysis(studyId: number): Promise<FactorResponseAnalysis> {
+  return request<FactorResponseAnalysis>(`/api/studies/${studyId}/factor-response-analysis`);
+}
+
+export interface ModelDiagnosticAnovaRow {
+  source: string;
+  ss: number | null;
+  df: number | null;
+  ms: number | null;
+  f: number | null;
+  p: number | null;
+  percent_contribution: number | null;
+}
+
+export interface ModelDiagnosticCoefficient {
+  term: string;
+  coef: number;
+  std_err: number | null;
+  ci_low?: number | null;
+  ci_high?: number | null;
+  t: number | null;
+  p: number | null;
+  vif?: number | null;
+  significant: boolean;
+}
+
+export interface ModelDiagnosticPoint {
+  run_id: string;
+  run_order: number;
+  is_center_point: boolean;
+  actual: number;
+  predicted: number;
+  residual: number;
+  studentized_residual: number | null;
+  leverage: number;
+  cooks_distance: number | null;
+}
+
+export interface ModelDiagnosticItem {
+  response: {
+    id: number;
+    name: string;
+    unit: string;
+    lsl: number | null;
+    usl: number | null;
+    target: number | null;
+  };
+  fit: {
+    r2: number | null;
+    adj_r2: number | null;
+    pred_r2: number | null;
+    r2_diff?: number | null;
+    rmse: number | null;
+    mean?: number | null;
+    press: number | null;
+    adequate_precision: number | null;
+    cv_percent: number | null;
+    n_runs?: number;
+    n_terms?: number;
+    residual_df?: number;
+    model_p_value?: number | null;
+    lack_of_fit_p?: number | null;
+    is_simulated_zero_noise?: boolean;
+    suspicious_perfect_fit?: boolean;
+  };
+  metric_flags?: Record<string, string>;
+  equation?: string;
+  anova: ModelDiagnosticAnovaRow[];
+  coefficients: ModelDiagnosticCoefficient[];
+  points: ModelDiagnosticPoint[];
+  normal_probability: Array<{
+    theoretical_quantile: number;
+    ordered_residual: number;
+    run_id: string;
+  }>;
+  warnings: string[];
+}
+
+export function getStudyModelDiagnostics(studyId: number): Promise<ModelDiagnosticItem[]> {
+  return request<ModelDiagnosticItem[]>(`/api/doe-studies/${studyId}/model-diagnostics`);
+}
+
+export interface ProductActivityItem {
+  id: number;
+  entity_type: string;
+  entity_id: number;
+  action: string;
+  actor: string;
+  details: string;
+  created_at: string;
+}
+
+export function getProductActivity(productId: number): Promise<ProductActivityItem[]> {
+  return request<ProductActivityItem[]>(`/api/products/${productId}/activity`);
+}
+
+export interface ProductInsightsResponse {
+  project: { id: number; name: string } | null;
+  readiness?: Array<{
+    key: string;
+    label: string;
+    status: 'done' | 'in_progress' | 'not_started';
+    route: string;
+  }>;
+  models?: Array<{
+    code: string;
+    name: string;
+    r2: number;
+    adj_r2: number | null;
+    pred_r2: number | null;
+    rmse: number | null;
+    perfect_fit: boolean;
+    verdict: 'Good' | 'Acceptable' | 'Poor';
+  }>;
+  flags?: Array<{
+    severity: 'error' | 'warning' | 'info';
+    message: string;
+    route: string;
+  }>;
+}
+
+export function getProductInsights(productId: number): Promise<ProductInsightsResponse> {
+  return request<ProductInsightsResponse>(`/api/products/${productId}/insights`);
+}

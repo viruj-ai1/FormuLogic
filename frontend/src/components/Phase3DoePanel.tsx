@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
@@ -24,22 +24,31 @@ import {
   type DoeRun,
   type DoeStudy,
   type ProcessParameter,
+  type Project,
   type RiskAssessment,
   type UnitOperation,
 } from '../api/client';
 import { ExperimentalPlanSetup } from './ExperimentalPlanSetup';
 import { ExperimentMatrixTable, ExecutionDataTable } from './ExperimentGridTables';
-import { ChemistsGuideDrawer } from './ChemistsGuideDrawer';
 import { StudiesCommandCenter } from './StudiesCommandCenter';
-import { appendStudyActivity, StudyAuditDrawer } from './StudyAuditDrawer';
+import { appendStudyActivity } from './StudyAuditDrawer';
 import {
   CategoricalPillsEditor,
   ContinuousRangeBar,
   getCategoricalPillClass,
 } from './FactorBoundVisuals';
+import { ModalShell, ModalHeader, FormField, ModalFooter } from './ui/Modal';
+import { NumericInput } from './ui/NumericInput';
 import { Phase6AnalysisPanel } from './Phase6AnalysisPanel';
 import { Phase7OptimizationPanel } from './Phase7OptimizationPanel';
+import { OptimalProcessSettingsCard } from './OptimalProcessSettingsCard';
+import { GuideButton } from '../guides/GuideButton';
+import { ImportGuideButton } from './ui/ImportGuidePopover';
 import { ChemistryContextBanner } from './ChemistryContextBanner';
+import {
+  computeModelReadiness,
+  hasSufficientExperimentalData,
+} from '../utils/modelReadiness';
 
 function parseOperatingRange(
   rangeStr: string,
@@ -95,15 +104,18 @@ export const Phase3DoePanel: React.FC<{
   projectId: number;
   productId?: number;
   projectScale?: string;
+  project?: Project;
   unitOps: UnitOperation[];
-}> = ({ projectId, productId, projectScale, unitOps }) => {
+}> = ({ projectId, productId, projectScale, project, unitOps }) => {
   const [studies, setStudies] = useState<DoeStudy[]>([]);
   const [selectedStudy, setSelectedStudy] = useState<DoeStudy | null>(null);
   const [wizardStep, setWizardStep] = useState<'factors' | 'responses' | 'plan' | 'matrix' | 'execute' | 'analyze' | 'optimize'>('factors');
+  const [focusResponseCode, setFocusResponseCode] = useState<string | undefined>(undefined);
   const [runs, setRuns] = useState<DoeRun[]>([]);
-  const [reviewNotes, setReviewNotes] = useState('');
   const [showCoded, setShowCoded] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
+  const [createStudyError, setCreateStudyError] = useState('');
+  const [creatingStudy, setCreatingStudy] = useState(false);
 
   const [studyForm, setStudyForm] = useState({
     unit_operation_id: unitOps[0]?.id || 0,
@@ -121,7 +133,17 @@ export const Phase3DoePanel: React.FC<{
   const [factors, setFactors] = useState<DoeFactor[]>([]);
   const [responses, setResponses] = useState<DoeResponse[]>([]);
   const [hasAnalyses, setHasAnalyses] = useState(false);
+  const [analyses, setAnalyses] = useState<any[]>([]);
+  const [isFittingModels, setIsFittingModels] = useState(false);
+  const [hasFittedModels, setHasFittedModels] = useState(false);
+  const [modelVersionSignature, setModelVersionSignature] = useState('');
   const [hasOptimized, setHasOptimized] = useState(false);
+  const [confirmationsCount, setConfirmationsCount] = useState(0);
+  const [optCoded, setOptCoded] = useState<Record<string, number>>({});
+  const [optPredictions, setOptPredictions] = useState<Record<string, number>>({});
+  const [optSolutions, setOptSolutions] = useState<any[]>([]);
+  const [optSnapping, setOptSnapping] = useState(false);
+  const [optError, setOptError] = useState('');
   const [recommendations, setRecommendations] = useState<DesignRecommendation[]>([]);
   const [loadingRecommendations, setLoadingRecommendations] = useState(false);
   const [recommendError, setRecommendError] = useState('');
@@ -151,6 +173,9 @@ export const Phase3DoePanel: React.FC<{
   const [factorImportNotice, setFactorImportNotice] = useState('');
   const [respImportNotice, setRespImportNotice] = useState('');
   const autoImportedStudyIdsRef = useRef<Set<number>>(new Set());
+  const autoFitAttemptedSigRef = useRef<string>('');
+  const isFittingRef = useRef<boolean>(false);
+  const activeStudyIdRef = useRef<number | null>(null);
 
   const [factorForm, setFactorForm] = useState({
     name: '',
@@ -204,30 +229,45 @@ export const Phase3DoePanel: React.FC<{
       }
       setWizardStep(step);
     };
-    const onCommandAction = (e: Event) => {
-      const action = (e as CustomEvent<{ action?: string }>).detail?.action;
-      if (action === 'export-csv') {
-        if (selectedStudy) {
-          window.location.href = `/api/doe-studies/${selectedStudy.id}/export-csv`;
-          toast.success(`Exporting CSV for "${selectedStudy.name}"`);
-        } else {
-          toast.info('Select a DOE study first to export its CSV.');
-        }
-      }
-    };
     window.addEventListener('qbd:navigate-doe-step', onNavigateStep);
-    window.addEventListener('qbd:command-action', onCommandAction);
     return () => {
       window.removeEventListener('qbd:navigate-doe-step', onNavigateStep);
-      window.removeEventListener('qbd:command-action', onCommandAction);
     };
   }, [selectedStudy, studies]);
 
+  const uoIdsWithStudy = useMemo(
+    () =>
+      new Set(
+        studies
+          .filter((s) => (s.status || '').toLowerCase() !== 'deleted')
+          .map((s) => s.unit_operation_id)
+      ),
+    [studies]
+  );
+
+  const availableUnitOps = useMemo(
+    () => unitOps.filter((u) => !uoIdsWithStudy.has(u.id)),
+    [unitOps, uoIdsWithStudy]
+  );
+
   useEffect(() => {
-    if (!studyForm.unit_operation_id && unitOps.length > 0) {
-      setStudyForm((f) => ({ ...f, unit_operation_id: unitOps[0].id }));
-    }
-  }, [unitOps]);
+    setStudyForm((f) => {
+      if (availableUnitOps.some((u) => u.id === f.unit_operation_id)) {
+        return f;
+      }
+      return { ...f, unit_operation_id: availableUnitOps[0]?.id || 0 };
+    });
+  }, [availableUnitOps]);
+
+  const openNewStudyModal = (preferredUnitOpId?: number) => {
+    setCreateStudyError('');
+    const preselected =
+      preferredUnitOpId && availableUnitOps.some((u) => u.id === preferredUnitOpId)
+        ? preferredUnitOpId
+        : availableUnitOps[0]?.id || 0;
+    setStudyForm((f) => ({ ...f, unit_operation_id: preselected }));
+    setShowNewModal(true);
+  };
 
   const importFactorsFromFmea = async (
     study: DoeStudy,
@@ -387,7 +427,23 @@ export const Phase3DoePanel: React.FC<{
         api.listConfirmations(study.id).catch(() => []),
         api.cmoboHistory(study.id).catch(() => []),
       ]);
+      setAnalyses(analList || []);
       setHasAnalyses((analList || []).length > 0);
+      const fittedList = (analList || []).filter((a: any) => Boolean(a?.results?.coefficients));
+      setHasFittedModels(fittedList.length > 0);
+      const nextSig = fittedList
+        .map((a: any) => `${a.response_code}:${a.version ?? 1}`)
+        .sort()
+        .join('|');
+      setModelVersionSignature((prev) => {
+        if (prev !== nextSig) {
+          setOptSolutions([]);
+          setOptPredictions({});
+          setOptError('');
+        }
+        return nextSig;
+      });
+      setConfirmationsCount((confList || []).length);
       setHasOptimized((confList || []).length > 0 || (cmoboHist || []).length > 0);
     } catch {
       // ignore
@@ -441,9 +497,134 @@ export const Phase3DoePanel: React.FC<{
       setEditingFactorId(null);
       setRespEditMode(false);
       setEditingRespId(null);
+      setOptSolutions([]);
+      setOptPredictions({});
+      setOptError('');
+      autoFitAttemptedSigRef.current = '';
       loadStudyDetails(selectedStudy);
     }
   }, [selectedStudy?.id]);
+
+  useEffect(() => {
+    const init: Record<string, number> = {};
+    factors.forEach((f) => (init[f.code] = 0));
+    setOptCoded(init);
+  }, [factors, selectedStudy?.id]);
+
+  const refreshAnalyses = async (targetStudyId = selectedStudy?.id) => {
+    if (!targetStudyId) return;
+    try {
+      const analList = await api.listDoeAnalyses(targetStudyId);
+      setAnalyses(analList || []);
+      setHasAnalyses((analList || []).length > 0);
+      const fittedList = (analList || []).filter((a: any) => Boolean(a?.results?.coefficients));
+      setHasFittedModels(fittedList.length > 0);
+      const nextSig = fittedList
+        .map((a: any) => `${a.response_code}:${a.version ?? 1}`)
+        .sort()
+        .join('|');
+      setModelVersionSignature((prev) => {
+        if (prev !== nextSig) {
+          setOptSolutions([]);
+          setOptPredictions({});
+          setOptError('');
+        }
+        return nextSig;
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedStudy || (wizardStep !== 'execute' && wizardStep !== 'optimize')) return;
+    refreshAnalyses(selectedStudy.id);
+  }, [wizardStep, selectedStudy?.id]);
+
+  const readiness = React.useMemo(
+    () =>
+      computeModelReadiness({
+        factors,
+        responses,
+        runs,
+        analyses,
+        isFitting: isFittingModels,
+      }),
+    [factors, responses, runs, analyses, isFittingModels]
+  );
+
+  // Automatically fit & validate models for all configured responses once sufficient experimental data is available
+  useEffect(() => {
+    activeStudyIdRef.current = selectedStudy?.id ?? null;
+    if (!selectedStudy || isFittingRef.current || responses.length === 0) return;
+    const { sufficient, dataSignature } = hasSufficientExperimentalData(factors, responses, runs);
+    if (!sufficient || !dataSignature) return;
+
+    const fittedCodes = new Set(
+      (analyses || []).filter((a: any) => Boolean(a?.results?.coefficients)).map((a: any) => a.response_code)
+    );
+    const missingAny = responses.some((r) => !fittedCodes.has(r.code));
+    const attemptKey = `${selectedStudy.id}|${dataSignature}`;
+
+    if (autoFitAttemptedSigRef.current === attemptKey) return;
+    if (!missingAny && fittedCodes.size === responses.length) {
+      autoFitAttemptedSigRef.current = attemptKey;
+      return;
+    }
+
+    autoFitAttemptedSigRef.current = attemptKey;
+    const targetStudyId = selectedStudy.id;
+    const targetResponses = [...responses];
+
+    const runAutoFit = async () => {
+      isFittingRef.current = true;
+      setIsFittingModels(true);
+      try {
+        for (const resp of targetResponses) {
+          if (activeStudyIdRef.current !== targetStudyId) return;
+          await api.analyzeDoeStudy(targetStudyId, {
+            response_code: resp.code,
+            transformation: 'None',
+            main_effects: true,
+            two_factor_interactions: true,
+            quadratic_effects: true,
+          });
+        }
+        if (activeStudyIdRef.current === targetStudyId) {
+          await refreshAnalyses(targetStudyId);
+          toast.success(`Automatically fitted and validated models for ${targetResponses.length} response(s)`);
+        }
+      } catch (err: any) {
+        if (activeStudyIdRef.current === targetStudyId) {
+          setOptError(err?.message || 'Automatic model fitting encountered an issue');
+        }
+      } finally {
+        isFittingRef.current = false;
+        setIsFittingModels(false);
+      }
+    };
+    runAutoFit();
+  }, [selectedStudy?.id, factors, responses, runs]);
+
+  const handleFindOptimal = async () => {
+    if (!selectedStudy || !readiness.canOptimize) return;
+    setOptError('');
+    setOptSnapping(true);
+    try {
+      const sols = await api.optimizeStudy(selectedStudy.id);
+      setOptSolutions(sols);
+      setHasOptimized(true);
+      if (sols.length > 0) {
+        setOptCoded(sols[0].coded_settings);
+        setOptPredictions(sols[0].predicted_responses);
+        toast.success(`Optimal settings found (Score = ${(sols[0].overall_desirability * 100).toFixed(0)}%)`);
+      }
+    } catch (e: any) {
+      setOptError(e.message || 'Optimization failed');
+    } finally {
+      setOptSnapping(false);
+    }
+  };
 
   const startEditFactor = (f: DoeFactor) => {
     setEditingFactorId(f.id);
@@ -566,13 +747,36 @@ export const Phase3DoePanel: React.FC<{
 
   const handleCreateStudy = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreateStudyError('');
     if (!studyForm.name.trim() || !studyForm.unit_operation_id) return;
-    const created = await api.createDoeStudy(projectId, studyForm);
-    setShowNewModal(false);
-    setStudyForm((f) => ({ ...f, name: '' }));
-    await loadStudies();
-    setSelectedStudy(created);
-    toast.success(`Study "${created.name}" created`);
+
+    setCreatingStudy(true);
+    try {
+      const freshStudies = await api.listDoeStudies(projectId);
+      setStudies(freshStudies);
+      const alreadyHasStudy = freshStudies.some(
+        (s) =>
+          (s.status || '').toLowerCase() !== 'deleted' &&
+          s.unit_operation_id === studyForm.unit_operation_id
+      );
+      if (alreadyHasStudy) {
+        setCreateStudyError(
+          'This unit operation already has a DoE study. Please choose another unit operation or duplicate the existing study.'
+        );
+        return;
+      }
+
+      const created = await api.createDoeStudy(projectId, studyForm);
+      setShowNewModal(false);
+      setStudyForm((f) => ({ ...f, name: '' }));
+      await loadStudies();
+      setSelectedStudy(created);
+      toast.success(`Study "${created.name}" created`);
+    } catch (err: any) {
+      setCreateStudyError(err?.message || 'Failed to create DoE study.');
+    } finally {
+      setCreatingStudy(false);
+    }
   };
 
   const handleAddFactor = async (e: React.FormEvent) => {
@@ -645,48 +849,10 @@ export const Phase3DoePanel: React.FC<{
     });
   };
 
-  const handleReview = async (status: 'Approved' | 'Rejected') => {
-    if (!selectedStudy) return;
-    const updated = await api.reviewDoeDesign(selectedStudy.id, status, reviewNotes);
-    setSelectedStudy(updated);
-    loadStudies();
-    appendStudyActivity(selectedStudy.id, {
-      action: `Design ${status}`,
-      actor: 'QA Reviewer',
-      detail: reviewNotes || `Design review status set to ${status}.`,
-    });
-    toast.success(`Design marked as ${status}`);
-  };
-
-  const handleDuplicateStudy = async (source: DoeStudy) => {
-    const created = await api.createDoeStudy(projectId, {
-      unit_operation_id: source.unit_operation_id,
-      name: `${source.name} (Copy)`,
-      objective: source.objective,
-      version: source.version || '1.0',
-      factor_type_summary: source.factor_type_summary || 'Continuous',
-      run_budget: source.run_budget,
-      replicates: source.replicates,
-      center_points: source.center_points,
-      has_constraints: source.has_constraints,
-      has_hard_to_change: source.has_hard_to_change,
-    });
-    await loadStudies();
-    toast.success(`Duplicated "${source.name}"`, {
-      action: {
-        label: 'Open Copy',
-        onClick: () => {
-          setWizardStep('factors');
-          setSelectedStudy(created);
-        },
-      },
-    });
-  };
-
   if (unitOps.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-        Add unit operations in <strong>1. Process Flow</strong> first before creating a DOE study.
+      <div className="bg-[var(--surface-card)] rounded-xl border border-[var(--border)] p-8 text-center text-sm text-[var(--text-secondary)]">
+        Add unit operations in <strong>1. Process Flow</strong> first before creating a DoE study.
       </div>
     );
   }
@@ -697,129 +863,116 @@ export const Phase3DoePanel: React.FC<{
         <StudiesCommandCenter
           studies={studies}
           unitOps={unitOps}
-          onNewStudy={() => setShowNewModal(true)}
+          project={project}
+          onNewStudy={() => openNewStudyModal()}
           onOpenStudy={(study, initialStep = 'factors') => {
             setWizardStep(initialStep);
             setSelectedStudy(study);
           }}
-          onDuplicateStudy={handleDuplicateStudy}
         />
 
-        {showNewModal && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-xl max-w-lg w-full p-6">
-              <h3 className="text-lg font-semibold text-slate-900 mb-4">
-                Step 7 & 8 · Create DOE Study
-              </h3>
-              <form onSubmit={handleCreateStudy} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Unit Operation *
-                  </label>
+        <ModalShell
+          open={showNewModal}
+          onClose={() => setShowNewModal(false)}
+          labelledBy="create-doe-study-title"
+          size="md"
+        >
+          <ModalHeader
+            title="Step 7 · Create DoE Study"
+            titleId="create-doe-study-title"
+          />
+          <form onSubmit={handleCreateStudy} className="flex flex-col min-h-0">
+            <div className="px-6 py-2 space-y-4 overflow-y-auto">
+              <FormField
+                label="Unit Operation"
+                htmlFor="doe-unit-op"
+                required
+                hint={
+                  availableUnitOps.length > 0
+                    ? 'Only unit operations without a DoE study are shown.'
+                    : undefined
+                }
+              >
+                {availableUnitOps.length === 0 ? (
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-canvas)] px-3.5 py-3 text-xs text-[var(--text-secondary)] leading-relaxed">
+                    All unit operations already have a DoE study. To run another study on one of them, use{' '}
+                    <strong>Duplicate</strong> on an existing study.
+                  </div>
+                ) : (
                   <select
+                    id="doe-unit-op"
                     value={studyForm.unit_operation_id}
-                    onChange={(e) =>
-                      setStudyForm({ ...studyForm, unit_operation_id: Number(e.target.value) })
-                    }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    onChange={(e) => {
+                      setCreateStudyError('');
+                      setStudyForm({ ...studyForm, unit_operation_id: Number(e.target.value) });
+                    }}
+                    className="w-full h-12 rounded-[13px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)](--color-primary)]/70 px-3.5 text-sm text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
                   >
-                    {unitOps.map((u) => (
+                    {availableUnitOps.map((u) => (
                       <option key={u.id} value={u.id}>
                         {u.sequence_order}. {u.name}
                       </option>
                     ))}
                   </select>
-                </div>
+                )}
+              </FormField>
+              {createStudyError && (
+                <p className="text-xs font-medium text-rose-700">{createStudyError}</p>
+              )}
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Study Name *
-                  </label>
-                  <input
-                    required
-                    value={studyForm.name}
-                    onChange={(e) => setStudyForm({ ...studyForm, name: e.target.value })}
-                    placeholder="e.g., Coupling Reaction Optimization"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              <FormField label="Study Name" htmlFor="doe-study-name" required>
+                <input
+                  id="doe-study-name"
+                  required
+                  value={studyForm.name}
+                  onChange={(e) => setStudyForm({ ...studyForm, name: e.target.value })}
+                  placeholder="e.g., Coupling Reaction Optimization"
+                  className="w-full h-12 rounded-[13px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)](--color-primary)]/70 px-3.5 text-sm text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+                />
+              </FormField>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField label="Experimental Objective" htmlFor="doe-objective" required>
+                  <select
+                    id="doe-objective"
+                    value={studyForm.objective}
+                    onChange={(e) => setStudyForm({ ...studyForm, objective: e.target.value })}
+                    className="w-full h-12 rounded-[13px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)](--color-primary)]/70 px-3.5 text-sm text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+                  >
+                    <option>Screening</option>
+                    <option>Characterization</option>
+                    <option>Optimization</option>
+                    <option>Robustness</option>
+                    <option>Mixture</option>
+                    <option>Custom</option>
+                  </select>
+                </FormField>
+                <FormField
+                  label="Expected number of runs"
+                  htmlFor="doe-run-budget"
+                >
+                  <NumericInput
+                    id="doe-run-budget"
+                    allowDecimal={false}
+                    min={4}
+                    value={studyForm.run_budget}
+                    onChange={(v) =>
+                      setStudyForm({ ...studyForm, run_budget: v === '' ? 4 : Number(v) })
+                    }
+                    className="w-full h-12 rounded-[13px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)](--color-primary)]/70 px-3.5 text-sm text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
                   />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Experimental Objective *
-                    </label>
-                    <select
-                      value={studyForm.objective}
-                      onChange={(e) => setStudyForm({ ...studyForm, objective: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    >
-                      <option>Screening</option>
-                      <option>Characterization</option>
-                      <option>Optimization</option>
-                      <option>Robustness</option>
-                      <option>Mixture</option>
-                      <option>Custom</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Run Budget
-                    </label>
-                    <input
-                      type="number"
-                      min={4}
-                      value={studyForm.run_budget}
-                      onChange={(e) =>
-                        setStudyForm({ ...studyForm, run_budget: Number(e.target.value) })
-                      }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-6 pt-1">
-                  <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={studyForm.has_constraints}
-                      onChange={(e) =>
-                        setStudyForm({ ...studyForm, has_constraints: e.target.checked })
-                      }
-                    />
-                    Constrained factor space
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={studyForm.has_hard_to_change}
-                      onChange={(e) =>
-                        setStudyForm({ ...studyForm, has_hard_to_change: e.target.checked })
-                      }
-                    />
-                    Hard-to-change factors
-                  </label>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowNewModal(false)}
-                    className="px-4 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
-                  >
-                    Create Study
-                  </button>
-                </div>
-              </form>
+                </FormField>
+              </div>
             </div>
-          </div>
-        )}
+
+            <ModalFooter
+              onCancel={() => setShowNewModal(false)}
+              submitLabel="Create Study"
+              submitting={creatingStudy}
+              disabled={availableUnitOps.length === 0}
+            />
+          </form>
+        </ModalShell>
       </>
     );
   }
@@ -827,18 +980,17 @@ export const Phase3DoePanel: React.FC<{
   return (
     <div className="space-y-6">
       <div className="card-surface overflow-hidden">
-        <div className="h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500" />
         <div className="p-5 flex flex-wrap items-center justify-between gap-4">
           <div>
             <button
               onClick={() => setSelectedStudy(null)}
-              className="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline mb-1.5 cursor-pointer btn-press inline-flex items-center gap-1"
+              className="text-xs font-medium text-[var(--color-primary-text)] hover:underline mb-1.5 cursor-pointer btn-press inline-flex items-center gap-1"
             >
-              ← All DOE Studies
+              ← All DoE Studies
             </button>
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h2 className="text-xl font-bold text-slate-900">{selectedStudy.name}</h2>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 font-medium">
+              <h2 className="text-xl font-bold text-[var(--text-primary)]">{selectedStudy.name}</h2>
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary-text)] border border-[var(--color-primary-border)] font-medium">
                 {selectedStudy.objective}
               </span>
               {selectedStudy.selected_design && (
@@ -847,20 +999,48 @@ export const Phase3DoePanel: React.FC<{
                   {selectedStudy.selected_design}
                 </span>
               )}
-              <StudyAuditDrawer study={selectedStudy} runs={runs} />
-              <ChemistsGuideDrawer activeStep={wizardStep} />
+              <GuideButton
+                guideId={
+                  (
+                    {
+                      factors: 'step-factors',
+                      responses: 'step-responses',
+                      plan: 'step-plan-design',
+                      matrix: 'step-matrix',
+                      execute: 'step-execution',
+                      analyze: 'step-analysis',
+                      optimize: 'step-optimize',
+                    } as const
+                  )[wizardStep]
+                }
+                stepAnalysisContext={
+                  wizardStep === 'analyze'
+                    ? {
+                        factors: factors.map((f) => ({
+                          code: f.code,
+                          name: f.name,
+                          unit: f.unit ?? null,
+                          type: f.factor_type ?? null,
+                          low: f.low_level ?? null,
+                          center: f.center_level ?? null,
+                          high: f.high_level ?? null,
+                        })),
+                      }
+                    : undefined
+                }
+              />
             </div>
           </div>
 
           {(() => {
             const steps = [
-              { id: 'factors', label: 'Step 9 · Factors', icon: Sliders, done: factors.length > 0 },
-              { id: 'responses', label: 'Step 10 · Responses', icon: Target, done: responses.length > 0 },
-              { id: 'plan', label: 'Step 11 · Plan & Design', icon: Calculator, done: Boolean(selectedStudy.selected_design) },
-              { id: 'matrix', label: 'Step 13-16 · Matrix', icon: Table, done: runs.length > 0 },
-              { id: 'execute', label: 'Step 17-19 · Execution', icon: CheckCircle2, done: runs.some((r) => r.run_status === 'Completed') },
-              { id: 'analyze', label: 'Step 20-26 · Analysis', icon: Sparkles, done: hasAnalyses },
-              { id: 'optimize', label: 'Step 27-30 · Optimize', icon: Target, done: hasOptimized },
+              { id: 'factors', label: 'Step 8 · Factors', icon: Sliders, done: factors.length > 0 },
+              { id: 'responses', label: 'Step 9 · Responses', icon: Target, done: responses.length > 0 },
+              { id: 'plan', label: 'Step 10 · Plan & Design', icon: Calculator, done: Boolean(selectedStudy.selected_design) },
+              { id: 'matrix', label: 'Step 11 · Matrix', icon: Table, done: runs.length > 0 },
+              { id: 'execute', label: 'Step 12 · Execution', icon: CheckCircle2, done: runs.some((r) => r.run_status === 'Completed') },
+              { id: 'analyze', label: 'Step 13 · Analysis', icon: Sparkles, done: hasAnalyses },
+              { id: 'optimize', label: 'Step 14 · Optimize', icon: Target, done: hasOptimized },
             ];
             const activeIndex = Math.max(0, steps.findIndex((st) => st.id === wizardStep));
             const completedCount = steps.filter((st) => st.done).length;
@@ -878,21 +1058,21 @@ export const Phase3DoePanel: React.FC<{
                         <button
                           onClick={() => setWizardStep(s.id as typeof wizardStep)}
                           aria-current={isActive ? 'step' : undefined}
-                          className={`relative btn-press min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${
+                          className={`relative btn-press min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2 ${
                             isActive
                               ? 'text-white'
                               : s.done
                                 ? 'bg-emerald-50/90 text-emerald-800 border border-emerald-200/80 hover:bg-emerald-100/70'
                                 : isUpcoming
-                                  ? 'bg-slate-50/80 text-slate-400 border border-slate-200/70 hover:text-slate-700 hover:bg-slate-100/80'
-                                  : 'bg-slate-100/80 text-slate-600 border border-slate-200/70 hover:bg-slate-200/70 hover:text-slate-900'
+                                  ? 'bg-[var(--surface-canvas)] text-[var(--text-secondary)] border border-[var(--border)] hover:text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]'
+                                  : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
                           }`}
                         >
                           {isActive && (
                             <motion.span
                               layoutId="doe-active-step-pill"
                               transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                              className="absolute inset-0 rounded-lg bg-indigo-600 shadow-sm shadow-indigo-500/25 ring-2 ring-indigo-100"
+                              className="absolute inset-0 rounded-lg bg-[var(--color-primary)] shadow-sm shadow-[var(--shadow-xs)] ring-2 ring-[var(--color-primary)]"
                             />
                           )}
                           <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -908,7 +1088,7 @@ export const Phase3DoePanel: React.FC<{
                           <span
                             aria-hidden="true"
                             className={`hidden xl:block w-3 h-px transition-colors ${
-                              s.done ? 'bg-emerald-300' : 'bg-slate-200'
+                              s.done ? 'bg-emerald-300' : 'bg-[var(--surface-subtle)]'
                             }`}
                           />
                         )}
@@ -917,13 +1097,13 @@ export const Phase3DoePanel: React.FC<{
                   })}
                 </nav>
                 <div className="flex items-center gap-2.5">
-                  <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                  <div className="flex-1 h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-indigo-600 transition-all duration-300 ease-out"
+                      className="h-full rounded-full bg-[var(--color-primary)] transition-all duration-300 ease-out"
                       style={{ width: `${Math.max(8, progressPct)}%` }}
                     />
                   </div>
-                  <span className="text-[11px] font-medium text-slate-500 tabular-nums shrink-0">
+                  <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
                     {completedCount}/{steps.length} complete
                   </span>
                 </div>
@@ -943,18 +1123,18 @@ export const Phase3DoePanel: React.FC<{
       </div>
 
       {wizardStep === 'factors' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-6">
+        <div className="bg-[var(--surface-card)] rounded-xl border border-[var(--border)] p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
-              <h3 className="text-lg font-semibold text-slate-900">
-                Step 9 · Define Factors (Actual & Coded Levels)
+              <h3 className="text-lg font-semibold text-[var(--text-primary)]">
+                Step 8 · Define Factors (Actual & Coded Levels)
               </h3>
-              <p className="text-sm text-slate-500 mt-0.5">
+              <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                 Specify input factors, coded symbols, and actual experimental levels (-1 / 0 / +1).
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
                 {factors.length} {factors.length === 1 ? 'factor' : 'factors'}
               </span>
               <button
@@ -968,11 +1148,12 @@ export const Phase3DoePanel: React.FC<{
                     code: String.fromCharCode(65 + updated.length),
                   }));
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 {importingFactors ? 'Importing...' : 'Import from FMEA'}
               </button>
+              <ImportGuideButton guideKey="fmea" />
               <button
                 type="button"
                 onClick={() => {
@@ -980,8 +1161,8 @@ export const Phase3DoePanel: React.FC<{
                   setEditingFactorId(null);
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${factorEditMode
-                    ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    ? 'bg-[var(--color-primary)] text-white border-[var(--color-primary-border)] hover:bg-[var(--color-primary-hover)]'
+                    : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--surface-canvas)]'
                   }`}
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -991,12 +1172,12 @@ export const Phase3DoePanel: React.FC<{
           </div>
 
           {factorImportNotice && (
-            <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs text-indigo-800 flex items-center justify-between gap-2">
+            <div className="mb-4 rounded-lg border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] px-3.5 py-2 text-xs text-[var(--color-primary)] flex items-center justify-between gap-2">
               <span>{factorImportNotice}</span>
               <button
                 type="button"
                 onClick={() => setFactorImportNotice('')}
-                className="text-indigo-500 hover:text-indigo-700 cursor-pointer"
+                className="text-[var(--color-primary)] hover:text-[var(--color-primary)] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1004,33 +1185,33 @@ export const Phase3DoePanel: React.FC<{
           )}
 
           {(factorEditMode || factors.length === 0) && (
-            <form onSubmit={handleAddFactor} className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-6 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <form onSubmit={handleAddFactor} className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-6 bg-[var(--surface-canvas)] p-4 rounded-xl border border-[var(--border)]">
               <div className="md:col-span-4">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Factor Name *</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Factor Name *</label>
                 <input
                   required
                   placeholder="e.g., Reaction Temperature"
                   value={factorForm.name}
                   onChange={(e) => setFactorForm({ ...factorForm, name: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Code *</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Code *</label>
                 <input
                   required
                   placeholder="A, B..."
                   value={factorForm.code}
                   onChange={(e) => setFactorForm({ ...factorForm, code: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 />
               </div>
               <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Type</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Type</label>
                 <select
                   value={factorForm.factor_type}
                   onChange={(e) => setFactorForm({ ...factorForm, factor_type: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 >
                   <option>Continuous</option>
                   <option>Categorical</option>
@@ -1039,17 +1220,17 @@ export const Phase3DoePanel: React.FC<{
                 </select>
               </div>
               <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Unit</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Unit</label>
                 <input
                   placeholder="e.g., °C, wt%, eq"
                   value={factorForm.unit}
                   onChange={(e) => setFactorForm({ ...factorForm, unit: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 />
               </div>
               {factorForm.factor_type === 'Categorical' || factorForm.factor_type === 'Discrete' ? (
                 <div className="md:col-span-9">
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     Categorical Levels (Pills)
                   </label>
                   <CategoricalPillsEditor
@@ -1060,36 +1241,33 @@ export const Phase3DoePanel: React.FC<{
               ) : (
                 <>
                   <div className="md:col-span-3">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">Low (-1)</label>
-                    <input
-                      type="number"
-                      step="any"
+                    <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Low (-1)</label>
+                    <NumericInput
+                      allowNegative
                       placeholder="Low (-1)"
                       value={factorForm.low_level}
-                      onChange={(e) => setFactorForm({ ...factorForm, low_level: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white tabular-nums"
+                      onChange={(v) => setFactorForm({ ...factorForm, low_level: v })}
+                      className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)] tabular-nums"
                     />
                   </div>
                   <div className="md:col-span-3">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">Center (0)</label>
-                    <input
-                      type="number"
-                      step="any"
+                    <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Center (0)</label>
+                    <NumericInput
+                      allowNegative
                       placeholder="Center (0)"
                       value={factorForm.center_level}
-                      onChange={(e) => setFactorForm({ ...factorForm, center_level: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white tabular-nums"
+                      onChange={(v) => setFactorForm({ ...factorForm, center_level: v })}
+                      className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)] tabular-nums"
                     />
                   </div>
                   <div className="md:col-span-3">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">High (+1)</label>
-                    <input
-                      type="number"
-                      step="any"
+                    <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">High (+1)</label>
+                    <NumericInput
+                      allowNegative
                       placeholder="High (+1)"
                       value={factorForm.high_level}
-                      onChange={(e) => setFactorForm({ ...factorForm, high_level: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white tabular-nums"
+                      onChange={(v) => setFactorForm({ ...factorForm, high_level: v })}
+                      className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)] tabular-nums"
                     />
                   </div>
                 </>
@@ -1097,14 +1275,14 @@ export const Phase3DoePanel: React.FC<{
               <div className="md:col-span-3 flex items-end">
                 <button
                   type="submit"
-                  className="btn-press min-h-[44px] sm:min-h-0 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer"
+                  className="btn-press min-h-[44px] sm:min-h-0 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-sm font-medium hover:bg-[var(--color-primary-hover)] cursor-pointer"
                 >
                   <Plus className="w-4 h-4" /> Add Factor
                 </button>
               </div>
               {factorForm.factor_type !== 'Categorical' && factorForm.factor_type !== 'Discrete' && (
-                <div className="md:col-span-12 pt-2 border-t border-slate-200/80">
-                  <div className="text-[11px] font-medium text-slate-500 mb-1">
+                <div className="md:col-span-12 pt-2 border-t border-[var(--border)]">
+                  <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                     Safe Operating Range Preview
                     {(selectedStudy.selected_design || '').toLowerCase().includes('central composite') && (
                       <span className="ml-2 text-amber-700 font-semibold">
@@ -1126,15 +1304,15 @@ export const Phase3DoePanel: React.FC<{
           )}
 
           {factors.length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-2 bg-slate-50/70 border-b border-slate-200 text-[11px] text-slate-600">
-                <span className="font-semibold text-slate-700">Range Guide:</span>
+            <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-2 bg-[var(--surface-canvas)] border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)]">
+                <span className="font-semibold text-[var(--text-secondary)]">Range Guide:</span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="inline-block w-4 h-2 rounded-full bg-emerald-300 border border-emerald-500/60" />
                   <span>Normal operating range (Low to High)</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-[var(--color-primary)]" />
                   <span>Center / Target value</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
@@ -1144,7 +1322,7 @@ export const Phase3DoePanel: React.FC<{
               </div>
               <table className="w-full text-sm text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                  <tr className="bg-[var(--surface-canvas)] border-b border-[var(--border)] text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
                     <th className="py-3 pl-4 pr-2 w-16">Code</th>
                     <th className="py-3 px-3 min-w-[180px]">Factor</th>
                     <th className="py-3 px-3 w-32">Type</th>
@@ -1155,37 +1333,37 @@ export const Phase3DoePanel: React.FC<{
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[var(--border)]">
                   {factors.map((f) => {
                     if (editingFactorId === f.id) {
                       return (
-                        <tr key={f.id} className="bg-indigo-50/40">
+                        <tr key={f.id} className="bg-[var(--color-primary-soft)]">
                           <td colSpan={8} className="p-4">
                             <form onSubmit={handleSaveEditFactor} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                               <div className="md:col-span-1">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Code</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Code</label>
                                 <input
                                   required
                                   value={editFactorForm.code}
                                   onChange={(e) => setEditFactorForm({ ...editFactorForm, code: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-3">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Factor Name *</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Factor Name *</label>
                                 <input
                                   required
                                   value={editFactorForm.name}
                                   onChange={(e) => setEditFactorForm({ ...editFactorForm, name: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-2">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Type</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Type</label>
                                 <select
                                   value={editFactorForm.factor_type}
                                   onChange={(e) => setEditFactorForm({ ...editFactorForm, factor_type: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-sm bg-[var(--surface-card)]"
                                 >
                                   <option>Continuous</option>
                                   <option>Categorical</option>
@@ -1194,54 +1372,51 @@ export const Phase3DoePanel: React.FC<{
                                 </select>
                               </div>
                               <div className="md:col-span-1">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Low</label>
-                                <input
-                                  type="number"
-                                  step="any"
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Low</label>
+                                <NumericInput
+                                  allowNegative
                                   value={editFactorForm.low_level}
-                                  onChange={(e) => setEditFactorForm({ ...editFactorForm, low_level: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                                  onChange={(v) => setEditFactorForm({ ...editFactorForm, low_level: v })}
+                                  className="w-full rounded-lg border border-[var(--border)] px-2 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-1">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Center</label>
-                                <input
-                                  type="number"
-                                  step="any"
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Center</label>
+                                <NumericInput
+                                  allowNegative
                                   value={editFactorForm.center_level}
-                                  onChange={(e) => setEditFactorForm({ ...editFactorForm, center_level: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                                  onChange={(v) => setEditFactorForm({ ...editFactorForm, center_level: v })}
+                                  className="w-full rounded-lg border border-[var(--border)] px-2 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-1">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">High</label>
-                                <input
-                                  type="number"
-                                  step="any"
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">High</label>
+                                <NumericInput
+                                  allowNegative
                                   value={editFactorForm.high_level}
-                                  onChange={(e) => setEditFactorForm({ ...editFactorForm, high_level: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                                  onChange={(v) => setEditFactorForm({ ...editFactorForm, high_level: v })}
+                                  className="w-full rounded-lg border border-[var(--border)] px-2 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-1">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Unit</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Unit</label>
                                 <input
                                   value={editFactorForm.unit}
                                   onChange={(e) => setEditFactorForm({ ...editFactorForm, unit: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-2 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-2 flex items-center justify-end gap-2">
                                 <button
                                   type="submit"
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-xs font-medium hover:bg-[var(--color-primary-hover)] cursor-pointer"
                                 >
                                   <Check className="w-3.5 h-3.5" /> Save
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setEditingFactorId(null)}
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-card)] text-[var(--text-secondary)] text-xs font-medium hover:bg-[var(--surface-canvas)] cursor-pointer"
                                 >
                                   <X className="w-3.5 h-3.5" /> Cancel
                                 </button>
@@ -1253,24 +1428,24 @@ export const Phase3DoePanel: React.FC<{
                     }
 
                     return (
-                      <tr key={f.id} className="hover:bg-slate-50/80 transition-colors">
+                      <tr key={f.id} className="hover:bg-[var(--surface-canvas)] transition-colors">
                         <td className="py-3 pl-4 pr-2">
-                          <span className="inline-flex items-center justify-center w-6 h-6 rounded bg-indigo-50 text-indigo-700 font-bold text-xs">
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded bg-[var(--color-primary-soft)] text-[var(--color-primary)] font-bold text-xs">
                             {f.code}
                           </span>
                         </td>
-                        <td className="py-3 px-3 font-semibold text-slate-900">
+                        <td className="py-3 px-3 font-semibold text-[var(--text-primary)]">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span>{f.name}</span>
                             {f.source === 'FMEA High Risk' && (
-                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)] border border-[var(--color-primary-border)]">
                                 From FMEA
                               </span>
                             )}
                           </div>
                         </td>
                         <td className="py-3 px-3">
-                          <span className="inline-block text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+                          <span className="inline-block text-xs px-2.5 py-0.5 rounded-full bg-[var(--surface-subtle)] text-[var(--text-secondary)] font-medium">
                             {f.factor_type}
                           </span>
                         </td>
@@ -1289,7 +1464,7 @@ export const Phase3DoePanel: React.FC<{
                                   </span>
                                 ))
                               ) : (
-                                <span className="text-xs text-slate-400">No levels added</span>
+                                <span className="text-xs text-[var(--text-secondary)]">No levels added</span>
                               )}
                             </div>
                           ) : (
@@ -1303,7 +1478,7 @@ export const Phase3DoePanel: React.FC<{
                             />
                           )}
                         </td>
-                        <td className="py-3 px-3 text-slate-600">{f.unit || '—'}</td>
+                        <td className="py-3 px-3 text-[var(--text-secondary)]">{f.unit || '—'}</td>
                         {factorEditMode && (
                           <td className="py-3 pl-2 pr-4 text-right">
                             <div className="inline-flex items-center gap-2">
@@ -1312,7 +1487,7 @@ export const Phase3DoePanel: React.FC<{
                                 onClick={() => startEditFactor(f)}
                                 title="Edit factor"
                                 aria-label="Edit factor"
-                                className="text-slate-400 hover:text-indigo-600 cursor-pointer"
+                                className="text-[var(--text-secondary)] hover:text-[var(--color-primary)] cursor-pointer"
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
@@ -1324,7 +1499,7 @@ export const Phase3DoePanel: React.FC<{
                                 }}
                                 title="Delete factor"
                                 aria-label="Delete factor"
-                                className="text-slate-400 hover:text-red-600 cursor-pointer"
+                                className="text-[var(--text-secondary)] hover:text-red-600 cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1342,18 +1517,18 @@ export const Phase3DoePanel: React.FC<{
       )}
 
       {wizardStep === 'responses' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-6">
+        <div className="bg-[var(--surface-card)] rounded-xl border border-[var(--border)] p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
-              <h3 className="text-lg font-semibold text-slate-900">
-                Step 10 · Define Responses & Optimization Goals
+              <h3 className="text-lg font-semibold text-[var(--text-primary)]">
+                Step 9 · Define Responses & Optimization Goals
               </h3>
-              <p className="text-sm text-slate-500 mt-0.5">
+              <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                 Specify measured responses, units, optimization goals, and scientific justification.
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
                 {responses.length} {responses.length === 1 ? 'response' : 'responses'}
               </span>
               <button
@@ -1367,11 +1542,12 @@ export const Phase3DoePanel: React.FC<{
                     code: `Y${updated.length + 1}`,
                   }));
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 {importingResponses ? 'Importing...' : 'Import from CQAs'}
               </button>
+              <ImportGuideButton guideKey="cqa" />
               <button
                 type="button"
                 onClick={() => {
@@ -1379,8 +1555,8 @@ export const Phase3DoePanel: React.FC<{
                   setEditingRespId(null);
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${respEditMode
-                    ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    ? 'bg-[var(--color-primary)] text-white border-[var(--color-primary-border)] hover:bg-[var(--color-primary-hover)]'
+                    : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--surface-canvas)]'
                   }`}
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -1390,12 +1566,12 @@ export const Phase3DoePanel: React.FC<{
           </div>
 
           {respImportNotice && (
-            <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs text-indigo-800 flex items-center justify-between gap-2">
+            <div className="mb-4 rounded-lg border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] px-3.5 py-2 text-xs text-[var(--color-primary)] flex items-center justify-between gap-2">
               <span>{respImportNotice}</span>
               <button
                 type="button"
                 onClick={() => setRespImportNotice('')}
-                className="text-indigo-500 hover:text-indigo-700 cursor-pointer"
+                className="text-[var(--color-primary)] hover:text-[var(--color-primary)] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1403,42 +1579,42 @@ export const Phase3DoePanel: React.FC<{
           )}
 
           {(respEditMode || responses.length === 0) && (
-            <form onSubmit={handleAddResponse} className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-6 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <form onSubmit={handleAddResponse} className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-6 bg-[var(--surface-canvas)] p-4 rounded-xl border border-[var(--border)]">
               <div className="md:col-span-4">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Response Name *</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Response Name *</label>
                 <input
                   required
                   placeholder="e.g., Propofol Purity / Conversion"
                   value={respForm.name}
                   onChange={(e) => setRespForm({ ...respForm, name: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Code *</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Code *</label>
                 <input
                   required
                   placeholder="Y1, Y2..."
                   value={respForm.code}
                   onChange={(e) => setRespForm({ ...respForm, code: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 />
               </div>
               <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Unit</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Unit</label>
                 <input
                   placeholder="e.g., %, ppm, µm"
                   value={respForm.unit}
                   onChange={(e) => setRespForm({ ...respForm, unit: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 />
               </div>
               <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Optimization Goal</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Optimization Goal</label>
                 <select
                   value={respForm.goal}
                   onChange={(e) => setRespForm({ ...respForm, goal: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 >
                   <option>Maximize</option>
                   <option>Minimize</option>
@@ -1447,18 +1623,18 @@ export const Phase3DoePanel: React.FC<{
                 </select>
               </div>
               <div className="md:col-span-9">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Goal Scientific Justification</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Goal Scientific Justification</label>
                 <input
                   placeholder="Why this response and optimization direction matter for product quality"
                   value={respForm.goal_justification}
                   onChange={(e) => setRespForm({ ...respForm, goal_justification: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                 />
               </div>
               <div className="md:col-span-3 flex items-end">
                 <button
                   type="submit"
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-sm font-medium hover:bg-[var(--color-primary-hover)] cursor-pointer"
                 >
                   <Plus className="w-4 h-4" /> Add Response
                 </button>
@@ -1467,10 +1643,10 @@ export const Phase3DoePanel: React.FC<{
           )}
 
           {responses.length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
               <table className="w-full text-sm text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                  <tr className="bg-[var(--surface-canvas)] border-b border-[var(--border)] text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
                     <th className="py-3 pl-4 pr-2 w-16">Code</th>
                     <th className="py-3 px-3 min-w-[200px]">Response</th>
                     <th className="py-3 px-3 w-32">Goal</th>
@@ -1481,37 +1657,37 @@ export const Phase3DoePanel: React.FC<{
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[var(--border)]">
                   {responses.map((r) => {
                     if (editingRespId === r.id) {
                       return (
-                        <tr key={r.id} className="bg-indigo-50/40">
+                        <tr key={r.id} className="bg-[var(--color-primary-soft)]">
                           <td colSpan={6} className="p-4">
                             <form onSubmit={handleSaveEditResponse} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                               <div className="md:col-span-1">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Code</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Code</label>
                                 <input
                                   required
                                   value={editRespForm.code}
                                   onChange={(e) => setEditRespForm({ ...editRespForm, code: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-4">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Response Name *</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Response Name *</label>
                                 <input
                                   required
                                   value={editRespForm.name}
                                   onChange={(e) => setEditRespForm({ ...editRespForm, name: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-2">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Goal</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Goal</label>
                                 <select
                                   value={editRespForm.goal}
                                   onChange={(e) => setEditRespForm({ ...editRespForm, goal: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-sm bg-[var(--surface-card)]"
                                 >
                                   <option>Maximize</option>
                                   <option>Minimize</option>
@@ -1520,33 +1696,33 @@ export const Phase3DoePanel: React.FC<{
                                 </select>
                               </div>
                               <div className="md:col-span-1">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Unit</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Unit</label>
                                 <input
                                   value={editRespForm.unit}
                                   onChange={(e) => setEditRespForm({ ...editRespForm, unit: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-2 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-2">
-                                <label className="block text-xs font-medium text-slate-600 mb-1">Justification</label>
+                                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Justification</label>
                                 <input
                                   placeholder="Justification"
                                   value={editRespForm.goal_justification}
                                   onChange={(e) => setEditRespForm({ ...editRespForm, goal_justification: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+                                  className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
                                 />
                               </div>
                               <div className="md:col-span-2 flex items-center justify-end gap-2">
                                 <button
                                   type="submit"
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-xs font-medium hover:bg-[var(--color-primary-hover)] cursor-pointer"
                                 >
                                   <Check className="w-3.5 h-3.5" /> Save
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setEditingRespId(null)}
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-card)] text-[var(--text-secondary)] text-xs font-medium hover:bg-[var(--surface-canvas)] cursor-pointer"
                                 >
                                   <X className="w-3.5 h-3.5" /> Cancel
                                 </button>
@@ -1558,17 +1734,17 @@ export const Phase3DoePanel: React.FC<{
                     }
 
                     return (
-                      <tr key={r.id} className="hover:bg-slate-50/80 transition-colors align-top">
+                      <tr key={r.id} className="hover:bg-[var(--surface-canvas)] transition-colors align-top">
                         <td className="py-3 pl-4 pr-2">
-                          <span className="inline-flex items-center justify-center px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold text-xs">
+                          <span className="inline-flex items-center justify-center px-2 py-0.5 rounded bg-[var(--color-primary-soft)] text-[var(--color-primary)] font-bold text-xs">
                             {r.code}
                           </span>
                         </td>
-                        <td className="py-3 px-3 font-semibold text-slate-900">
+                        <td className="py-3 px-3 font-semibold text-[var(--text-primary)]">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span>{r.name}</span>
                             {r.cqa_id !== null && r.cqa_id !== undefined && (
-                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)] border border-[var(--color-primary-border)]">
                                 From CQA
                               </span>
                             )}
@@ -1580,14 +1756,14 @@ export const Phase3DoePanel: React.FC<{
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : r.goal === 'Minimize'
                                   ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                  : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border)]'
                               }`}
                           >
                             {r.goal}
                           </span>
                         </td>
-                        <td className="py-3 px-3 font-medium text-slate-700">{r.unit || '—'}</td>
-                        <td className="py-3 px-3 text-xs text-slate-600 leading-relaxed">
+                        <td className="py-3 px-3 font-medium text-[var(--text-secondary)]">{r.unit || '—'}</td>
+                        <td className="py-3 px-3 text-xs text-[var(--text-secondary)] leading-relaxed">
                           {r.goal_justification || '—'}
                         </td>
                         {respEditMode && (
@@ -1598,7 +1774,7 @@ export const Phase3DoePanel: React.FC<{
                                 onClick={() => startEditResponse(r)}
                                 title="Edit response"
                                 aria-label="Edit response"
-                                className="text-slate-400 hover:text-indigo-600 cursor-pointer"
+                                className="text-[var(--text-secondary)] hover:text-[var(--color-primary)] cursor-pointer"
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
@@ -1610,7 +1786,7 @@ export const Phase3DoePanel: React.FC<{
                                 }}
                                 title="Delete response"
                                 aria-label="Delete response"
-                                className="text-slate-400 hover:text-red-600 cursor-pointer"
+                                className="text-[var(--text-secondary)] hover:text-red-600 cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1644,61 +1820,22 @@ export const Phase3DoePanel: React.FC<{
 
       {wizardStep === 'matrix' && (
         <div className="space-y-6 animate-step-in">
-          {/* Step 14: Design Evaluation */}
-          {selectedStudy.design_evaluation && Object.keys(selectedStudy.design_evaluation).length > 0 && (
-            <div className="card-surface p-6">
-              <h3 className="text-base font-semibold text-slate-900 mb-3">
-                Step 14 · Design Evaluation & Diagnostics
-              </h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm tabular-nums">
-                <div className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80">
-                  <div className="text-xs text-slate-500">Runs / Coefficients</div>
-                  <div className="font-bold text-slate-900 mt-0.5">
-                    {selectedStudy.design_evaluation.num_runs} / {selectedStudy.design_evaluation.num_coefficients}
-                  </div>
-                </div>
-                <div className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80">
-                  <div className="text-xs text-slate-500">Residual DF / Center Pts</div>
-                  <div className="font-bold text-slate-900 mt-0.5">
-                    {selectedStudy.design_evaluation.residual_df} / {selectedStudy.design_evaluation.center_points}
-                  </div>
-                </div>
-                <div className="bg-indigo-50/60 p-3.5 rounded-xl border border-indigo-200/60">
-                  <div className="text-xs text-indigo-700 font-medium">D-Efficiency</div>
-                  <div className="font-bold text-indigo-700 mt-0.5">
-                    {selectedStudy.design_evaluation.d_efficiency}%
-                  </div>
-                </div>
-                <div className="bg-emerald-50/60 p-3.5 rounded-xl border border-emerald-200/60">
-                  <div className="text-xs text-emerald-700 font-medium">Estimable / Power</div>
-                  <div className="font-bold text-emerald-700 mt-0.5">
-                    {selectedStudy.design_evaluation.estimable ? 'Yes' : 'No'} · {selectedStudy.design_evaluation.power_summary}
-                  </div>
-                </div>
-              </div>
-              <p className="text-xs text-slate-600 mt-3 tabular-nums">
-                <strong>Aliasing:</strong> {selectedStudy.design_evaluation.aliasing_summary} ·{' '}
-                <strong>Max Effect Correlation:</strong> {selectedStudy.design_evaluation.max_effect_correlation} ·{' '}
-                <strong>Avg Prediction Variance:</strong> {selectedStudy.design_evaluation.avg_prediction_variance}
-              </p>
-            </div>
-          )}
 
           {/* Step 15: Experimental Matrix */}
           {runs.length === 0 ? (
             <div className="card-surface p-10 text-center flex flex-col items-center space-y-3">
-              <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-500 flex items-center justify-center">
+              <div className="w-11 h-11 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center">
                 <Table className="w-5 h-5" />
               </div>
-              <p className="text-sm text-slate-600 max-w-md">
-                No experimental matrix has been generated yet. Confirm your experimental plan in Step 11 to build your randomized run table.
+              <p className="text-sm text-[var(--text-secondary)] max-w-md">
+                No experimental matrix has been generated yet. Confirm your experimental plan in Step 10 to build your randomized run table.
               </p>
               <button
                 type="button"
                 onClick={() => setWizardStep('plan')}
-                className="btn-press px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer shadow-xs"
+                className="btn-press px-4 py-2 rounded-lg bg-[var(--color-primary)] text-white text-sm font-medium hover:bg-[var(--color-primary-hover)] cursor-pointer shadow-xs"
               >
-                Go to Step 11 · Plan &amp; Design
+                Go to Step 10 · Plan &amp; Design
               </button>
             </div>
           ) : (
@@ -1710,48 +1847,6 @@ export const Phase3DoePanel: React.FC<{
               setShowCoded={setShowCoded}
             />
           )}
-
-          {/* Step 16: Scientist Review & Approval */}
-          <div className="bg-white rounded-xl border border-slate-200 p-6">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-indigo-600" />
-                Step 16 · Scientist Review & Approval
-              </h3>
-              <span
-                className={`text-xs px-2.5 py-1 rounded-full font-semibold ${selectedStudy.design_approval_status === 'Approved'
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : selectedStudy.design_approval_status === 'Rejected'
-                      ? 'bg-red-50 text-red-700'
-                      : 'bg-amber-50 text-amber-700'
-                  }`}
-              >
-                {selectedStudy.design_approval_status}
-              </span>
-            </div>
-
-            <textarea
-              rows={2}
-              placeholder="Record scientific review notes or reason for changes..."
-              value={reviewNotes}
-              onChange={(e) => setReviewNotes(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mb-3"
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={() => handleReview('Approved')}
-                className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 cursor-pointer"
-              >
-                Approve & Release for Execution
-              </button>
-              <button
-                onClick={() => handleReview('Rejected')}
-                className="px-4 py-2 rounded-lg bg-red-50 text-red-700 border border-red-200 text-sm font-medium hover:bg-red-100 cursor-pointer"
-              >
-                Reject Design
-              </button>
-            </div>
-          </div>
         </div>
       )}
 
@@ -1759,18 +1854,18 @@ export const Phase3DoePanel: React.FC<{
         <div className="space-y-6 animate-step-in">
           {runs.length === 0 ? (
             <div className="card-surface p-10 text-center flex flex-col items-center space-y-3">
-              <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-500 flex items-center justify-center">
+              <div className="w-11 h-11 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center">
                 <CheckCircle2 className="w-5 h-5" />
               </div>
-              <p className="text-sm text-slate-600 max-w-md">
-                Generate your experimental matrix in Step 11 before logging batch IDs and measured lab responses.
+              <p className="text-sm text-[var(--text-secondary)] max-w-md">
+                Generate your experimental matrix in Step 10 before logging batch IDs and measured lab responses.
               </p>
               <button
                 type="button"
                 onClick={() => setWizardStep('plan')}
-                className="btn-press px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer shadow-xs"
+                className="btn-press px-4 py-2 rounded-lg bg-[var(--color-primary)] text-white text-sm font-medium hover:bg-[var(--color-primary-hover)] cursor-pointer shadow-xs"
               >
-                Go to Step 11 · Plan &amp; Design
+                Go to Step 10 · Plan &amp; Design
               </button>
             </div>
           ) : (
@@ -1782,6 +1877,18 @@ export const Phase3DoePanel: React.FC<{
               onRefreshStudy={loadStudyDetails}
             />
           )}
+
+          <OptimalProcessSettingsCard
+            key={`opt-${selectedStudy.id}-${modelVersionSignature}`}
+            factors={factors}
+            responses={responses}
+            solutions={optSolutions}
+            snapping={optSnapping}
+            error={optError}
+            hasFittedModels={hasFittedModels}
+            readiness={readiness}
+            onFindOptimal={handleFindOptimal}
+          />
         </div>
       )}
 
@@ -1791,14 +1898,33 @@ export const Phase3DoePanel: React.FC<{
           responses={responses}
           runs={runs}
           factors={factors}
+          readiness={readiness}
+          onAnalysesUpdated={() => refreshAnalyses(selectedStudy.id)}
+          initialResponseCode={focusResponseCode}
         />
       )}
 
       {wizardStep === 'optimize' && (
         <Phase7OptimizationPanel
           studyId={selectedStudy.id}
+          productId={productId}
           factors={factors}
           onOptimized={() => setHasOptimized(true)}
+          sharedCoded={optCoded}
+          sharedPredictions={optPredictions}
+          onSharedCodedChange={setOptCoded}
+          onSharedPredictionsChange={setOptPredictions}
+          onSetOptimalConditions={handleFindOptimal}
+          snapping={optSnapping}
+          readiness={readiness}
+          initialSolution={optSolutions[0] ?? null}
+          analyses={analyses}
+          modelVersion={modelVersionSignature || 'v1'}
+          confirmationsCount={confirmationsCount}
+          onNavigateToStep={(step, responseCode) => {
+            setFocusResponseCode(responseCode);
+            setWizardStep(step);
+          }}
         />
       )}
     </div>

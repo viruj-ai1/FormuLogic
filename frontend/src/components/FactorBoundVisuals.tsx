@@ -2,10 +2,10 @@ import React, { useState } from 'react';
 import { AlertTriangle, Plus, X } from 'lucide-react';
 
 const PILL_PALETTE = [
-  'bg-indigo-50 text-indigo-700 border-indigo-200/70',
+  'bg-[var(--color-primary-soft)] text-[var(--color-primary)] border-[var(--color-primary-border)]',
   'bg-emerald-50 text-emerald-700 border-emerald-200/70',
   'bg-amber-50 text-amber-800 border-amber-200/70',
-  'bg-violet-50 text-violet-700 border-violet-200/70',
+  'bg-[var(--color-primary-soft)] text-[var(--color-primary)] border-[var(--color-primary-border)]',
   'bg-sky-50 text-sky-700 border-sky-200/70',
 ];
 
@@ -23,7 +23,7 @@ export const ContinuousRangeBar: React.FC<{
 }> = ({ low, center, high, unit = '', showAxial = false, alpha = 1.682 }) => {
   if (low === null || high === null || !Number.isFinite(low) || !Number.isFinite(high)) {
     return (
-      <span className="text-xs text-slate-400">
+      <span className="text-xs text-[var(--text-secondary)]">
         Set Low (-1) and High (+1) to preview operating range
       </span>
     );
@@ -60,7 +60,7 @@ export const ContinuousRangeBar: React.FC<{
     <div className="w-full min-w-[300px] space-y-2 py-1">
       <div className="relative h-5 flex items-center">
         {/* Full Track */}
-        <div className="w-full h-2 rounded-full bg-slate-100 border border-slate-200/80 relative overflow-hidden">
+        <div className="w-full h-2 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] relative overflow-hidden">
           {/* Extended Axial Zones (Amber) when CCD selected */}
           {showAxial && (
             <>
@@ -103,7 +103,7 @@ export const ContinuousRangeBar: React.FC<{
 
         {/* Center / Target (0) Handle */}
         <span
-          className="absolute -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-indigo-600 border-2 border-white shadow-sm"
+          className="absolute -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[var(--color-primary)] border-2 border-white shadow-sm"
           style={{ left: `${centerPct}%` }}
           title={`Target / Center (0): ${fmt(c)}`}
         />
@@ -158,10 +158,10 @@ export const ContinuousRangeBar: React.FC<{
           className="flex flex-col items-center"
           title={`Center / Target setpoint (0): ${fmt(c)}`}
         >
-          <span className="text-[10px] font-medium text-indigo-600/90 leading-none">
+          <span className="text-[10px] font-medium text-[var(--color-primary)]/90 leading-none">
             Target
           </span>
-          <span className="text-xs font-mono font-bold text-indigo-700 mt-0.5 leading-tight">
+          <span className="text-xs font-mono font-bold text-[var(--color-primary)] mt-0.5 leading-tight">
             {fmt(c)}
           </span>
         </div>
@@ -227,12 +227,12 @@ export const CategoricalPillsEditor: React.FC<{
             }
           }}
           placeholder={placeholder}
-          className="flex-1 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+          className="flex-1 min-h-[44px] sm:min-h-0 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
         />
         <button
           type="button"
           onClick={addLevel}
-          className="btn-press min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 cursor-pointer"
+          className="btn-press min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] text-xs font-semibold hover:bg-[var(--color-primary-soft)] cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" /> Add Pill
         </button>

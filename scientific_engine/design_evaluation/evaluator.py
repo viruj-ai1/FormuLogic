@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, List
 import numpy as np
+from scipy.stats import f as f_dist, ncf
 
 from scientific_engine.doe.generator import _build_model_matrix
 
@@ -33,8 +34,9 @@ def evaluate_design(
         avg_pred_var = 0.0
         max_pred_var = 0.0
 
-    # Effect correlation (excluding intercept)
+    # Effect correlation and max VIF (excluding intercept)
     max_corr = 0.0
+    max_vif = 1.0
     if X.shape[1] > 2:
         X_no_int = X[:, 1:]
         norms = np.linalg.norm(X_no_int, axis=0)
@@ -44,13 +46,31 @@ def evaluate_design(
             corr_mat = np.abs(Xn.T @ Xn)
             np.fill_diagonal(corr_mat, 0.0)
             max_corr = float(np.max(corr_mat))
+            # VIF from correlation matrix of standardized predictors
+            X_std = X_no_int[:, valid]
+            X_std = X_std - np.mean(X_std, axis=0)
+            std_norms = np.linalg.norm(X_std, axis=0)
+            if np.all(std_norms > 1e-9):
+                R = (X_std / std_norms).T @ (X_std / std_norms)
+                vifs = np.diag(np.linalg.pinv(R))
+                max_vif = float(np.max(vifs))
 
-    aliasing = "Minimal / Orthogonal" if max_corr < 0.15 else (
-        "Moderate correlation between effects" if max_corr < 0.5 else "Significant aliasing / collinearity"
-    )
-    power_est = "High (>85%)" if (residual_df >= 5 and d_eff >= 40) else (
-        "Moderate (65-85%)" if residual_df >= 3 else "Low (increase runs)"
-    )
+    if max_vif < 5.0:
+        aliasing = f"low collinearity (max VIF = {max_vif:.2f} < 5)"
+    elif max_vif <= 10.0:
+        aliasing = f"moderate collinearity (max VIF = {max_vif:.2f}, 5-10)"
+    else:
+        aliasing = f"high collinearity (max VIF = {max_vif:.2f} > 10)"
+
+    if residual_df > 0 and estimable and avg_pred_var > 0:
+        alpha = 0.05
+        f_crit = float(f_dist.ppf(1.0 - alpha, 1, residual_df))
+        # Noncentrality parameter for detecting delta = 1 sigma
+        ncp = 1.0 / max(1e-9, avg_pred_var)
+        power_val = float(1.0 - ncf.cdf(f_crit, 1, residual_df, ncp))
+        power_est = f"power to detect delta = 1 sigma at alpha {alpha} = {power_val * 100:.1f}%"
+    else:
+        power_est = "power to detect delta = 1 sigma at alpha 0.05 = N/A (insufficient residual df)"
 
     return {
         "num_runs": n,
@@ -61,6 +81,7 @@ def evaluate_design(
         "estimable": estimable,
         "d_efficiency": round(d_eff, 2),
         "max_effect_correlation": round(max_corr, 3),
+        "max_vif": round(max_vif, 3),
         "avg_prediction_variance": round(avg_pred_var, 3),
         "max_prediction_variance": round(max_pred_var, 3),
         "aliasing_summary": aliasing,

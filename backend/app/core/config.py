@@ -8,13 +8,21 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+_BACKEND_ENV = Path(__file__).resolve().parents[2] / ".env"
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=(_BACKEND_ENV, ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     environment: str = "development"
     database_url: Optional[str] = None
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     sqlite_path: Path = Path(__file__).resolve().parents[2] / "qbd_doe.db"
+    enable_model_validation_gate: bool = False
 
     @field_validator("database_url", mode="before")
     @classmethod

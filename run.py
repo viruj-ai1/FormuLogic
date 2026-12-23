@@ -1,3 +1,4 @@
+
 #!/usr/bin/env python3
 """Launch both the FastAPI backend and Vite frontend, then open the UI."""
 

@@ -98,12 +98,12 @@ export const ReviewCommentPill: React.FC<ReviewCommentPillProps> = ({
           onClick={(e) => e.stopPropagation()}
           aria-label={`Review notes for ${targetLabel} (${count})`}
           title={count > 0 ? `${count} review note${count > 1 ? 's' : ''}` : `Add review note for ${targetLabel}`}
-          className={`inline-flex items-center gap-1 rounded-full border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+          className={`inline-flex items-center gap-1 rounded-full border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${
             compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
           } ${
             count > 0
-              ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold'
-              : 'border-slate-200/80 bg-white text-slate-400 hover:text-indigo-600 hover:border-indigo-200'
+              ? 'border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] font-semibold'
+              : 'border-[var(--border)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--color-primary)] hover:border-[var(--color-primary-border)]'
           }`}
         >
           <MessageSquare className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
@@ -116,18 +116,18 @@ export const ReviewCommentPill: React.FC<ReviewCommentPillProps> = ({
           sideOffset={6}
           align="end"
           onClick={(e) => e.stopPropagation()}
-          className="z-50 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-xl text-xs text-slate-700"
+          className="z-50 w-80 rounded-xl border border-[var(--border)] bg-[var(--surface-card)] p-3 shadow-xl text-xs text-[var(--text-secondary)]"
         >
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
             <div className="min-w-0">
-              <p className="font-semibold text-slate-900 truncate">{targetLabel}</p>
-              <p className="text-[11px] text-slate-500">QA &amp; Lead Chemist Review Notes</p>
+              <p className="font-semibold text-[var(--text-primary)] truncate">{targetLabel}</p>
+              <p className="text-[11px] text-[var(--text-secondary)]">QA &amp; Lead Chemist Review Notes</p>
             </div>
             <Popover.Close asChild>
               <button
                 type="button"
                 aria-label="Close review notes"
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -136,33 +136,33 @@ export const ReviewCommentPill: React.FC<ReviewCommentPillProps> = ({
 
           <div className="mt-2.5 max-h-48 overflow-y-auto space-y-2 pr-0.5">
             {notes.length === 0 ? (
-              <p className="py-3 text-center text-[11px] text-slate-400">
+              <p className="py-3 text-center text-[11px] text-[var(--text-secondary)]">
                 No review notes yet. Add a note below.
               </p>
             ) : (
               notes.map((n) => (
                 <div
                   key={n.id}
-                  className="rounded-lg border border-slate-100 bg-slate-50/70 p-2 space-y-1"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface-canvas)] p-2 space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)] text-[10px] font-bold">
                         {n.author}
                       </span>
-                      <span className="font-semibold text-slate-800 text-[11px]">{n.role}</span>
+                      <span className="font-semibold text-[var(--text-secondary)] text-[11px]">{n.role}</span>
                     </span>
-                    <span className="text-[10px] text-slate-400 tabular-nums">
+                    <span className="text-[10px] text-[var(--text-secondary)] tabular-nums">
                       {formatShortTime(n.createdAt)}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-700 leading-relaxed">{n.text}</p>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{n.text}</p>
                 </div>
               ))
             )}
           </div>
 
-          <form onSubmit={handleAddNote} className="mt-2.5 pt-2 border-t border-slate-100 space-y-2">
+          <form onSubmit={handleAddNote} className="mt-2.5 pt-2 border-t border-[var(--border)] space-y-2">
             <div className="flex items-center gap-1.5">
               {(['Lead Chemist', 'QA Reviewer', 'Scientist'] as const).map((r) => (
                 <button
@@ -171,8 +171,8 @@ export const ReviewCommentPill: React.FC<ReviewCommentPillProps> = ({
                   onClick={() => setRole(r)}
                   className={`px-2 py-0.5 rounded-full text-[10px] font-medium border cursor-pointer transition-colors ${
                     role === r
-                      ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                      : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+                      ? 'border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                      : 'border-[var(--border)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:bg-[var(--surface-canvas)]'
                   }`}
                 >
                   {r}
@@ -185,13 +185,13 @@ export const ReviewCommentPill: React.FC<ReviewCommentPillProps> = ({
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Add a review note..."
-                className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-card)] px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
               />
               <button
                 type="submit"
                 disabled={!draft.trim()}
                 aria-label="Post review note"
-                className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center justify-center rounded-lg bg-[var(--color-primary)] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-40 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
               </button>
@@ -273,10 +273,10 @@ export const OutlierFlagPopover: React.FC<OutlierFlagPopoverProps> = ({
               ? `Excluded: ${exclusionReason || 'Outlier'} (click to manage)`
               : `Flag ${runIdentifier} as Outlier / Excluded`
           }
-          className={`inline-flex items-center justify-center min-h-[32px] min-w-[32px] sm:min-h-[26px] sm:min-w-[26px] rounded-md border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+          className={`inline-flex items-center justify-center min-h-[32px] min-w-[32px] sm:min-h-[26px] sm:min-w-[26px] rounded-md border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${
             isOutlier
               ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-              : 'border-transparent text-slate-400 hover:text-rose-600 hover:bg-rose-50/70 hover:border-rose-200/70'
+              : 'border-transparent text-[var(--text-secondary)] hover:text-rose-600 hover:bg-rose-50/70 hover:border-rose-200/70'
           }`}
         >
           <Flag className={`w-3.5 h-3.5 ${isOutlier ? 'fill-rose-500/20' : ''}`} />
@@ -287,17 +287,17 @@ export const OutlierFlagPopover: React.FC<OutlierFlagPopoverProps> = ({
         <Popover.Content
           sideOffset={6}
           align="start"
-          className="z-50 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-xl text-xs text-slate-700"
+          className="z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface-card)] p-3 shadow-xl text-xs text-[var(--text-secondary)]"
         >
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-            <span className="font-semibold text-slate-900">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+            <span className="font-semibold text-[var(--text-primary)]">
               {isOutlier ? `${runIdentifier} Flagged as Outlier` : `Flag ${runIdentifier} as Outlier`}
             </span>
             <Popover.Close asChild>
               <button
                 type="button"
                 aria-label="Close outlier dialog"
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -316,7 +316,7 @@ export const OutlierFlagPopover: React.FC<OutlierFlagPopoverProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={handleRestoreClick}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-canvas)] disabled:opacity-50 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 {saving ? 'Restoring...' : 'Restore Run to Model'}
@@ -324,7 +324,7 @@ export const OutlierFlagPopover: React.FC<OutlierFlagPopoverProps> = ({
             </div>
           ) : (
             <form onSubmit={handleFlagSubmit} className="mt-2.5 space-y-2.5">
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-[var(--text-secondary)]">
                 Excluding a run dims it from the matrix and triggers model preview recalculation.
               </p>
               <div className="flex flex-wrap gap-1">
@@ -336,7 +336,7 @@ export const OutlierFlagPopover: React.FC<OutlierFlagPopoverProps> = ({
                     className={`px-2 py-0.5 rounded-full text-[10px] border cursor-pointer transition-colors ${
                       reason === preset
                         ? 'border-rose-300 bg-rose-50 text-rose-700 font-medium'
-                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                        : 'border-[var(--border)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]'
                     }`}
                   >
                     {preset}
@@ -344,7 +344,7 @@ export const OutlierFlagPopover: React.FC<OutlierFlagPopoverProps> = ({
                 ))}
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                   Reason <span className="text-rose-600">*</span>
                 </label>
                 <input
@@ -353,7 +353,7 @@ export const OutlierFlagPopover: React.FC<OutlierFlagPopoverProps> = ({
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="e.g. Stirrer stopped mid-run"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-card)] px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                 />
               </div>
               <button

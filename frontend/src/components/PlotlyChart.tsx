@@ -4,10 +4,17 @@ interface PlotlyChartProps {
   data: unknown[];
   layout?: Record<string, unknown>;
   className?: string;
+  onPointClick?: (point: {
+    curveNumber: number;
+    pointIndex: number;
+    customdata?: unknown;
+  }) => void;
 }
 
-export function PlotlyChart({ data, layout, className }: PlotlyChartProps) {
+export function PlotlyChart({ data, layout, className, onPointClick }: PlotlyChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const onPointClickRef = useRef(onPointClick);
+  onPointClickRef.current = onPointClick;
 
   useEffect(() => {
     let active = true;
@@ -17,12 +24,24 @@ export function PlotlyChart({ data, layout, className }: PlotlyChartProps) {
     import('plotly.js-dist-min').then((mod) => {
       if (!active || !containerRef.current) return;
       const Plotly = mod.default;
+      const target = containerRef.current as any;
       Plotly.newPlot(
-        containerRef.current,
+        target,
         data,
         { margin: { t: 36, r: 16, b: 40, l: 48 }, height: 300, ...layout },
-        { responsive: true, displayModeBar: false }
-      );
+        { responsive: true, displayModeBar: false, scrollZoom: false, doubleClick: false }
+      ).then(() => {
+        if (!active || !target || typeof target.on !== 'function') return;
+        target.on('plotly_click', (evt: any) => {
+          const pt = evt?.points?.[0];
+          if (!pt || !onPointClickRef.current) return;
+          onPointClickRef.current({
+            curveNumber: Number(pt.curveNumber ?? 0),
+            pointIndex: Number(pt.pointIndex ?? 0),
+            customdata: pt.customdata,
+          });
+        });
+      });
     });
 
     return () => {

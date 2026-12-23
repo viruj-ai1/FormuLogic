@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Sparkles, XCircle } from 'lucide-react';
+import { CheckCircle2, Loader2, Sparkles, XCircle } from 'lucide-react';
 import type { DoeFactor, DoeResponse } from '../api/client';
+import { SHOW_WARNINGS } from '../config/featureFlags';
+import { NumericInput } from './ui/NumericInput';
 
 export interface FittedResponseModel {
   response_code: string;
@@ -56,10 +58,29 @@ function computeIndividualDesirability(resp: DoeResponse, val: number): number {
   return Math.max(0, Math.min(1, (val - lo) / span));
 }
 
-function isResponsePassing(resp: DoeResponse, val: number): boolean {
-  if (resp.lower_spec != null && val < resp.lower_spec) return false;
-  if (resp.upper_spec != null && val > resp.upper_spec) return false;
-  return true;
+function getSpecStatus(
+  resp: DoeResponse,
+  val: number
+): 'In Specification' | 'Below Specification' | 'Above Specification' {
+  if (!SHOW_WARNINGS) return 'In Specification';
+  if (resp.lower_spec != null && val < resp.lower_spec) return 'Below Specification';
+  if (resp.upper_spec != null && val > resp.upper_spec) return 'Above Specification';
+  return 'In Specification';
+}
+
+function codedToActual(f: DoeFactor, codedVal: number): number {
+  if (f.low_level == null || f.high_level == null) return codedVal;
+  const mid = (f.low_level + f.high_level) / 2;
+  const half = (f.high_level - f.low_level) / 2;
+  return mid + codedVal * half;
+}
+
+function actualToCoded(f: DoeFactor, actualVal: number): number {
+  if (f.low_level == null || f.high_level == null) return actualVal;
+  const mid = (f.low_level + f.high_level) / 2;
+  const half = (f.high_level - f.low_level) / 2;
+  if (half <= 0) return 0;
+  return Math.max(-1, Math.min(1, (actualVal - mid) / half));
 }
 
 interface PredictionProfilerGridProps {
@@ -69,7 +90,7 @@ interface PredictionProfilerGridProps {
   coded: Record<string, number>;
   backendPredictions: Record<string, number>;
   onChangeCoded: (next: Record<string, number>) => void;
-  onSnapToSweetSpot: () => Promise<void>;
+  onSetOptimalConditions: () => Promise<void>;
   snapping?: boolean;
 }
 
@@ -80,7 +101,7 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
   coded,
   backendPredictions,
   onChangeCoded,
-  onSnapToSweetSpot,
+  onSetOptimalConditions,
   snapping = false,
 }) => {
   const [draggingFactor, setDraggingFactor] = useState<string | null>(null);
@@ -155,107 +176,152 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
 
   if (factors.length === 0) {
     return (
-      <div className="text-xs text-slate-500">
+      <div className="text-xs text-[var(--text-secondary)]">
         Add factors in Step 9 to use the Prediction Profiler.
       </div>
     );
   }
 
-  return (
-    <div className="space-y-4">
-      {/* Profiler Header: Desirability Meter + Snap to Sweet Spot */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-slate-50/80 border border-slate-200/80 p-3.5">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Overall Desirability (D)
-            </div>
-            <div className="flex items-center gap-2.5 mt-0.5 tabular-nums">
-              <span className="text-xl font-bold text-indigo-700">
-                {overallDesirability !== null ? overallDesirability.toFixed(2) : '—'}
-              </span>
-              <div className="w-28 h-2 rounded-full bg-slate-200 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-150"
-                  style={{
-                    width: `${overallDesirability !== null ? Math.round(overallDesirability * 100) : 0}%`,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+  const tooltipText =
+    overallDesirability !== null
+      ? `Sets all process parameters to the predicted optimum from the response-surface model. Predicted overall desirability: ${overallDesirability.toFixed(2)}`
+      : 'Sets all process parameters to the predicted optimum from the response-surface model.';
 
+  return (
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-card)] overflow-hidden">
+      {/* Merged Section Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[var(--surface-canvas)] border-b border-[var(--border)]">
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+          Process Parameters &amp; Predicted Responses
+        </h3>
         <button
           type="button"
-          onClick={onSnapToSweetSpot}
+          onClick={onSetOptimalConditions}
           disabled={snapping}
-          className="btn-press min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-semibold cursor-pointer shadow-sm shadow-indigo-500/20 disabled:opacity-60"
+          title={tooltipText}
+          className="btn-press min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold cursor-pointer shadow-sm shadow-[var(--shadow-xs)] disabled:opacity-60"
         >
-          <Sparkles className="w-3.5 h-3.5" />
-          {snapping ? 'Snapping…' : 'Snap to Sweet Spot'}
+          {snapping ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Sparkles className="w-3.5 h-3.5" />
+          )}
+          {snapping ? 'Setting Optimal Conditions…' : 'Set Optimal Conditions'}
         </button>
       </div>
 
-      {/* JMP-style Profiler Matrix */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white">
+      {/* JMP-style Profiler Matrix with integrated factor controls */}
+      <div className="overflow-x-auto">
         <table className="w-full text-xs border-collapse tabular-nums">
           <thead>
-            <tr className="bg-slate-50/90 border-b border-slate-200">
-              <th className="py-2.5 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 min-w-[160px]">
+            <tr className="bg-[var(--surface-canvas)] border-b border-[var(--border)]">
+              <th className="sticky left-0 z-10 bg-[var(--surface-canvas)] py-3 px-3 text-left align-top text-sm font-bold uppercase tracking-wider text-[var(--text-primary)] min-w-[170px]">
                 CQA Response
               </th>
-              {factors.map((f) => (
-                <th
-                  key={f.id}
-                  className="py-2.5 px-3 text-center text-[11px] font-semibold text-slate-700 min-w-[160px] border-l border-slate-200/70"
-                >
-                  <div>
-                    {f.code} · {f.name}
-                  </div>
-                  <div className="text-[10px] font-mono text-indigo-700 mt-0.5">
-                    {(coded[f.code] ?? 0).toFixed(2)}
-                    {f.low_level != null && f.high_level != null && (
-                      <span className="text-slate-500 font-normal ml-1">
-                        (
-                        {(
-                          (f.low_level + f.high_level) / 2 +
-                          (coded[f.code] ?? 0) * ((f.high_level - f.low_level) / 2)
-                        ).toFixed(1)}
-                        {f.unit ? ` ${f.unit}` : ''})
-                      </span>
-                    )}
-                  </div>
-                </th>
-              ))}
+              {factors.map((f) => {
+                const hasBounds = f.low_level != null && f.high_level != null;
+                const minVal = hasBounds ? (f.low_level as number) : -1;
+                const maxVal = hasBounds ? (f.high_level as number) : 1;
+                const cVal = coded[f.code] ?? 0;
+                const actualVal = codedToActual(f, cVal);
+                const stepVal = hasBounds
+                  ? Number(((maxVal - minVal) / 100).toPrecision(3)) || 0.01
+                  : 0.05;
+
+                return (
+                  <th
+                    key={f.id}
+                    className="py-2.5 px-3 text-left align-top font-normal min-w-[190px] border-l border-[var(--border)]"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-[var(--text-primary)] truncate">
+                        {f.code} · {f.name}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <NumericInput
+                          allowNegative={minVal < 0}
+                          min={minVal}
+                          max={maxVal}
+                          aria-label={`${f.name} value`}
+                          value={Number(actualVal.toFixed(2))}
+                          onChange={(valStr) => {
+                            const raw = Number(valStr);
+                            if (valStr === '' || valStr === '.' || valStr === '-' || !Number.isFinite(raw)) return;
+                            const nextCoded = hasBounds
+                              ? actualToCoded(f, raw)
+                              : Math.max(-1, Math.min(1, raw));
+                            onChangeCoded({ ...coded, [f.code]: Number(nextCoded.toFixed(4)) });
+                          }}
+                          className="w-20 rounded-lg border border-[var(--border)] bg-[var(--surface-card)] px-2 py-1 text-right font-mono text-xs font-semibold text-[var(--color-primary)] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                        />
+                        {f.unit && (
+                          <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                            {f.unit}
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="range"
+                        min={minVal}
+                        max={maxVal}
+                        step={stepVal}
+                        aria-label={`${f.name} actual range slider`}
+                        value={actualVal}
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          const nextCoded = hasBounds
+                            ? actualToCoded(f, raw)
+                            : Math.max(-1, Math.min(1, raw));
+                          onChangeCoded({ ...coded, [f.code]: Number(nextCoded.toFixed(4)) });
+                        }}
+                        className="w-full min-h-[28px] sm:min-h-0 accent-[var(--color-primary)] cursor-pointer"
+                      />
+                      <div className="flex items-center justify-between text-[10px] font-medium text-[var(--text-secondary)] tabular-nums">
+                        <span>
+                          Min: {minVal}
+                          {f.unit ? ` ${f.unit}` : ''}
+                        </span>
+                        <span>
+                          Max: {maxVal}
+                          {f.unit ? ` ${f.unit}` : ''}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[var(--text-secondary)] tabular-nums">
+                        Coded: {cVal.toFixed(2)}
+                      </div>
+                    </div>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-slate-200/80">
+          <tbody className="divide-y divide-[var(--border)]/80">
             {activeResponses.map((resp) => {
               const mod = modelMap.get(resp.code);
               const pred = currentPredictions[resp.code];
-              const passing = pred ? isResponsePassing(resp, pred.val) : true;
+              const specStatus = pred ? getSpecStatus(resp, pred.val) : 'In Specification';
+              const passing = specStatus === 'In Specification';
 
               return (
-                <tr key={resp.code} className="bg-white">
+                <tr key={resp.code} className="bg-[var(--surface-card)]">
                   {/* Response Readout + Pass/Fail Badge */}
-                  <td className="p-3 align-middle">
-                    <div className="font-semibold text-slate-900">
+                  <td className="sticky left-0 z-10 bg-[var(--surface-card)] p-3 align-middle">
+                    <div className="font-semibold text-[var(--text-primary)]">
                       {resp.code} · {resp.name}
                     </div>
                     {pred ? (
                       <div className="mt-1 space-y-1">
                         <div className="flex items-baseline gap-1.5">
-                          <span className="text-base font-bold text-indigo-700">
+                          <span className="text-base font-bold text-[var(--color-primary)]">
                             {pred.val.toFixed(2)}
                           </span>
                           {resp.unit && (
-                            <span className="text-[11px] text-slate-500">{resp.unit}</span>
+                            <span className="text-[11px] text-[var(--text-secondary)]">{resp.unit}</span>
                           )}
                           {pred.ci > 0 && (
-                            <span className="text-[10px] text-slate-400">
-                              ±{pred.ci.toFixed(2)}
+                            <span className="text-[10px] text-[var(--text-secondary)]">
+                              ±{pred.ci.toFixed(2)} (95% CI)
                             </span>
                           )}
                         </div>
@@ -268,17 +334,17 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
                         >
                           {passing ? (
                             <>
-                              <CheckCircle2 className="w-3 h-3" /> In Spec
+                              <CheckCircle2 className="w-3 h-3" /> In Specification
                             </>
                           ) : (
                             <>
-                              <XCircle className="w-3 h-3" /> Out of Spec
+                              <XCircle className="w-3 h-3" /> {specStatus}
                             </>
                           )}
                         </span>
                       </div>
                     ) : (
-                      <div className="text-[11px] text-slate-400 mt-1">
+                      <div className="text-[11px] text-[var(--text-secondary)] mt-1">
                         Fit model in Step 20–26
                       </div>
                     )}
@@ -295,7 +361,7 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
                       return (
                         <td
                           key={f.id}
-                          className="p-2 text-center text-[11px] text-slate-300 border-l border-slate-200/70"
+                          className="p-2 text-center text-[11px] text-[var(--text-secondary)] border-l border-[var(--border)]"
                         >
                           —
                         </td>
@@ -332,7 +398,7 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
                     const curY = evaluatePolynomial(mod.coefficients, coded);
 
                     return (
-                      <td key={f.id} className="p-2 border-l border-slate-200/70 align-middle">
+                      <td key={f.id} className="p-2 border-l border-[var(--border)] align-middle">
                         <svg
                           viewBox={`0 0 ${w} ${h}`}
                           className="w-full h-20 cursor-ew-resize select-none"
@@ -356,18 +422,18 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
                             y1={h / 2}
                             x2={w - pad}
                             y2={h / 2}
-                            stroke="#e2e8f0"
+                            stroke="#DBE3EF"
                             strokeWidth="1"
                           />
                           {/* 95% Confidence Band */}
                           {bandPath && (
-                            <path d={bandPath} fill="#6366f1" fillOpacity="0.14" />
+                            <path d={bandPath} fill="#1D4ED8" fillOpacity="0.14" />
                           )}
                           {/* Prediction Curve */}
                           <path
                             d={linePath}
                             fill="none"
-                            stroke="#4f46e5"
+                            stroke="#1D4ED8"
                             strokeWidth="2"
                             strokeLinecap="round"
                           />
@@ -377,7 +443,7 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
                             y1={pad}
                             x2={sx(xCur)}
                             y2={h - pad}
-                            stroke="#0f172a"
+                            stroke="#000000"
                             strokeOpacity="0.65"
                             strokeWidth="1.25"
                             strokeDasharray="3 2"
@@ -386,7 +452,7 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
                             cx={sx(xCur)}
                             cy={sy(curY)}
                             r="3.5"
-                            fill="#4f46e5"
+                            fill="#1D4ED8"
                             stroke="#ffffff"
                             strokeWidth="1.5"
                           />
@@ -398,28 +464,6 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
               );
             })}
 
-            {/* Bottom Factor Sliders Row */}
-            <tr className="bg-slate-50/70">
-              <td className="p-3 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                Factor Sliders
-              </td>
-              {factors.map((f) => (
-                <td key={f.id} className="p-3 border-l border-slate-200/70">
-                  <input
-                    type="range"
-                    min={-1}
-                    max={1}
-                    step={0.05}
-                    aria-label={`${f.code} ${f.name} slider`}
-                    value={coded[f.code] ?? 0}
-                    onChange={(e) =>
-                      onChangeCoded({ ...coded, [f.code]: Number(e.target.value) })
-                    }
-                    className="w-full min-h-[36px] sm:min-h-0 accent-indigo-600 cursor-pointer"
-                  />
-                </td>
-              ))}
-            </tr>
           </tbody>
         </table>
       </div>

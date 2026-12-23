@@ -1,17 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
-  Copy,
+  BarChart3,
+  CheckCircle2,
+  Clock,
   FlaskConical,
   Layers,
-  Play,
   Plus,
   Search,
   Sparkles,
-  Table,
 } from 'lucide-react';
-import type { DoeStudy, UnitOperation } from '../api/client';
+import type { DoeStudy, Project, UnitOperation } from '../api/client';
+import { Badge, Button, Card, StatCard, type BadgeTone } from './ui';
+import { GuideButton } from '../guides/GuideButton';
 
 function shortenDesignName(name: string): string {
   if (!name) return '';
@@ -21,41 +22,64 @@ function shortenDesignName(name: string): string {
   return name;
 }
 
-function estimateWorkflowProgress(study: DoeStudy): { stepLabel: string; pct: number } {
+function isStudyCompleted(study: DoeStudy): boolean {
+  const st = (study.status || '').toLowerCase();
+  return (
+    study.design_approval_status === 'Approved' ||
+    ['completed', 'analyzed', 'optimized'].some((k) => st.includes(k))
+  );
+}
+
+function getStudyStage(study: DoeStudy): { stageName: string; pct: number } {
   const st = (study.status || '').toLowerCase();
   if (st.includes('optim') || st.includes('complet')) {
-    return { stepLabel: 'Steps 27–30 · Design Space', pct: 100 };
+    return { stageName: 'Design Space & Optimization', pct: 100 };
   }
   if (st.includes('analy')) {
-    return { stepLabel: 'Steps 20–26 · Analysis', pct: 80 };
+    return { stageName: 'Statistical Analysis', pct: 80 };
   }
   if (study.design_approval_status === 'Approved') {
-    return { stepLabel: 'Steps 17–19 · Execution', pct: 62 };
+    return { stageName: 'Lab Execution', pct: 62 };
   }
   if (study.selected_design) {
-    return { stepLabel: 'Steps 13–16 · Matrix & Review', pct: 45 };
+    return { stageName: 'Matrix & Review', pct: 45 };
   }
-  return { stepLabel: 'Steps 9–11 · Plan Setup', pct: 24 };
+  return { stageName: 'Plan Setup', pct: 24 };
+}
+
+function getStudyStatusBadge(study: DoeStudy): { label: string; tone: BadgeTone } {
+  if (study.design_approval_status === 'Rejected') {
+    return { label: 'Rejected', tone: 'danger' };
+  }
+  if (isStudyCompleted(study)) {
+    return { label: 'Completed', tone: 'success' };
+  }
+  if (study.selected_design) {
+    return { label: 'In Progress', tone: 'warning' };
+  }
+  return { label: 'Setup', tone: 'neutral' };
 }
 
 interface StudiesCommandCenterProps {
   studies: DoeStudy[];
   unitOps: UnitOperation[];
+  project?: Project;
   onNewStudy: () => void;
-  onOpenStudy: (study: DoeStudy, initialStep?: 'factors' | 'plan' | 'matrix') => void;
-  onDuplicateStudy: (study: DoeStudy) => Promise<void>;
+  onOpenStudy: (
+    study: DoeStudy,
+    initialStep?: 'factors' | 'plan' | 'matrix' | 'analyze' | 'optimize'
+  ) => void;
 }
 
 export const StudiesCommandCenter: React.FC<StudiesCommandCenterProps> = ({
   studies,
   unitOps,
+  project,
   onNewStudy,
   onOpenStudy,
-  onDuplicateStudy,
 }) => {
-  const [filterPill, setFilterPill] = useState<'All' | 'Screening' | 'Optimization' | 'Completed'>('All');
   const [search, setSearch] = useState('');
-  const [duplicatingId, setDuplicatingId] = useState<number | null>(null);
+  const [descExpanded, setDescExpanded] = useState(false);
 
   const uoMap = useMemo(() => {
     const m = new Map<number, UnitOperation>();
@@ -64,38 +88,20 @@ export const StudiesCommandCenter: React.FC<StudiesCommandCenterProps> = ({
   }, [unitOps]);
 
   const kpis = useMemo(() => {
-    const activeCount = studies.length;
-    const completedDesignSpaces = studies.filter(
-      (s) =>
-        s.design_approval_status === 'Approved' ||
-        ['completed', 'analyzed', 'optimized'].some((k) => (s.status || '').toLowerCase().includes(k))
-    ).length;
+    const completedStudies = studies.filter(isStudyCompleted);
+    const completedDesignSpaces = completedStudies.length;
+    const activeCount = studies.length - completedDesignSpaces;
     const totalRuns = studies.reduce(
       (sum, s) => sum + (Number(s.design_evaluation?.num_runs) || s.run_budget || 0),
       0
     );
-    const openGaps = studies.filter(
-      (s) => !s.selected_design || s.design_approval_status === 'Rejected' || s.design_approval_status === 'Pending'
-    ).length;
 
-    return { activeCount, completedDesignSpaces, totalRuns, openGaps };
+    return { activeCount, completedDesignSpaces, totalRuns };
   }, [studies]);
 
   const filteredStudies = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return studies.filter((s) => {
-      if (filterPill === 'Screening' && (s.objective || '').toLowerCase() !== 'screening') {
-        return false;
-      }
-      if (filterPill === 'Optimization' && (s.objective || '').toLowerCase() !== 'optimization') {
-        return false;
-      }
-      if (filterPill === 'Completed') {
-        const isDone =
-          s.design_approval_status === 'Approved' ||
-          ['completed', 'analyzed', 'optimized'].some((k) => (s.status || '').toLowerCase().includes(k));
-        if (!isDone) return false;
-      }
+    const list = studies.filter((s) => {
       if (!q) return true;
       const uoName = uoMap.get(s.unit_operation_id)?.name || '';
       return (
@@ -105,256 +111,215 @@ export const StudiesCommandCenter: React.FC<StudiesCommandCenterProps> = ({
         uoName.toLowerCase().includes(q)
       );
     });
-  }, [studies, filterPill, search, uoMap]);
+
+    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+  }, [studies, search, uoMap]);
+
+  const descriptionText =
+    project?.objective?.trim() ||
+    'Command center for unit-operation DoE studies, matrices, statistical models, and design spaces.';
+
+  const openPrimaryAction = (study: DoeStudy) => {
+    if (isStudyCompleted(study)) {
+      const st = (study.status || '').toLowerCase();
+      onOpenStudy(study, st.includes('optim') ? 'optimize' : 'analyze');
+    } else {
+      onOpenStudy(study, study.selected_design ? 'matrix' : 'plan');
+    }
+  };
 
   return (
-    <div className="space-y-6 animate-step-in">
-      {/* Header */}
-      <div className="card-surface overflow-hidden">
-        <div className="h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500" />
-        <div className="p-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-              <FlaskConical className="w-5 h-5" />
+    <div className="space-y-4 animate-step-in">
+      {/* Compact Merged Product & DoE Studies Header */}
+      <Card padding="md">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-[var(--radius-lg)] bg-[var(--color-primary-soft)] border border-[var(--color-primary-border)] text-[var(--color-primary-text)] flex items-center justify-center shrink-0 mt-0.5">
+              <FlaskConical className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                DOE Studies &amp; Process Characterization
-              </h2>
-              <p className="text-sm text-slate-500 mt-0.5">
-                Command center for unit-operation DOE studies, matrices, statistical models, and design spaces.
-              </p>
-            </div>
-          </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-bold text-[var(--text-primary)] truncate">
+                  {project ? `${project.name} · DoE Studies` : 'DoE Studies & Process Characterization'}
+                </h1>
+                {project && (
+                  <>
+                    <Badge tone="neutral">v{project.version}</Badge>
+                    <Badge tone="primary">
+                      {project.development_stage || project.scale}
+                    </Badge>
+                  </>
+                )}
+              </div>
 
-          <button
-            type="button"
-            onClick={onNewStudy}
-            className="btn-press inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-sm font-semibold cursor-pointer shadow-sm shadow-indigo-500/20"
-          >
-            <Plus className="w-4 h-4" /> New DOE Study
-          </button>
-        </div>
-      </div>
-
-      {/* Top KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 tabular-nums">
-        <div className="card-surface p-4 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-medium text-slate-500">Active Studies</div>
-            <div className="text-2xl font-bold text-slate-900 mt-0.5">{kpis.activeCount}</div>
-            <div className="text-[11px] text-indigo-600 font-medium mt-0.5">
-              {unitOps.length} unit {unitOps.length === 1 ? 'operation' : 'operations'}
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-            <FlaskConical className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="card-surface p-4 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-medium text-slate-500">Completed Design Spaces</div>
-            <div className="text-2xl font-bold text-emerald-700 mt-0.5">
-              {kpis.completedDesignSpaces}
-            </div>
-            <div className="text-[11px] text-emerald-600 font-medium mt-0.5">
-              Approved / analyzed
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-            <Sparkles className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="card-surface p-4 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-medium text-slate-500">Total Lab Runs</div>
-            <div className="text-2xl font-bold text-slate-900 mt-0.5">{kpis.totalRuns}</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Across all study matrices</div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 text-violet-600 flex items-center justify-center shrink-0">
-            <Layers className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="card-surface p-4 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-medium text-slate-500">Open Quality Gaps</div>
-            <div className="text-2xl font-bold text-amber-700 mt-0.5">{kpis.openGaps}</div>
-            <div className="text-[11px] text-amber-700 font-medium mt-0.5">
-              Pending design or approval
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Bar + Study Cards */}
-      <div className="card-surface p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 border border-slate-200/80 rounded-xl p-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(['All', 'Screening', 'Optimization', 'Completed'] as const).map((pill) => {
-              const active = filterPill === pill;
-              return (
-                <button
-                  key={pill}
-                  type="button"
-                  onClick={() => setFilterPill(pill)}
-                  className={`btn-press px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-100'
+              <div className="mt-1 flex items-baseline gap-2 min-w-0">
+                <p
+                  className={`text-xs text-[var(--text-secondary)] ${
+                    descExpanded ? '' : 'truncate'
                   }`}
                 >
-                  {pill}
-                </button>
-              );
-            })}
+                  {descriptionText}
+                </p>
+                {descriptionText.length > 72 && (
+                  <button
+                    type="button"
+                    onClick={() => setDescExpanded((v) => !v)}
+                    className="text-xs font-medium text-[var(--color-primary-text)] hover:underline shrink-0 cursor-pointer"
+                  >
+                    {descExpanded ? 'Show less' : 'Show more'}
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="relative flex-1 max-w-xs min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <div className="flex items-center gap-2 shrink-0">
+            <GuideButton guideId="doe-overview" ariaLabel="Open DoE Studies guide" />
+            <Button variant="primary" size="md" onClick={onNewStudy} className="shrink-0">
+              <Plus className="w-4 h-4" /> New DoE Study
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      {/* Full-Row KPI Summary Cards */}
+      <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-3">
+        <StatCard
+          label="Active Studies"
+          value={kpis.activeCount}
+          hint={`In progress (${studies.length} total)`}
+          icon={<FlaskConical className="w-4 h-4" />}
+          tone="primary"
+        />
+
+        <StatCard
+          label="Completed Design Spaces"
+          value={kpis.completedDesignSpaces}
+          hint="Approved / analyzed"
+          icon={<Sparkles className="w-4 h-4" />}
+          tone="success"
+        />
+
+        <StatCard
+          label="Total Lab Runs"
+          value={kpis.totalRuns}
+          hint="Across all study matrices"
+          icon={<Layers className="w-4 h-4" />}
+          tone="neutral"
+        />
+      </div>
+
+      {/* Filter Bar + Study Cards / Table */}
+      <Card padding="md" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-start gap-2.5 bg-[var(--surface-subtle)] border border-[var(--border)] rounded-[var(--radius-md)] p-2">
+          <div className="relative flex-1 max-w-xs min-w-[180px]">
+            <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search studies, unit ops, designs..."
-              className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs"
+              className="w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-card)] text-[var(--text-primary)] pl-8 pr-3 py-1.5 text-xs"
             />
           </div>
         </div>
 
         {studies.length === 0 ? (
-          <div className="bg-slate-50/70 border border-dashed border-slate-300 rounded-xl p-10 text-center flex flex-col items-center space-y-3">
-            <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-500 flex items-center justify-center">
+          <div className="bg-[var(--surface-subtle)] border border-dashed border-[var(--border)] rounded-[var(--radius-lg)] p-8 text-center flex flex-col items-center space-y-3">
+            <div className="w-10 h-10 rounded-[var(--radius-lg)] bg-[var(--surface-card)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center">
               <FlaskConical className="w-5 h-5" />
             </div>
-            <p className="text-sm text-slate-600 max-w-md">
-              No DOE studies yet. Create your first study to define factors, responses, and generate an experimental plan.
+            <p className="text-sm text-[var(--text-secondary)] max-w-md">
+              No DoE studies yet. Create your first study to define factors, responses, and generate an experimental plan.
             </p>
-            <button
-              type="button"
-              onClick={onNewStudy}
-              className="btn-press px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer shadow-xs"
-            >
-              Create First DOE Study
-            </button>
+            <Button variant="primary" size="md" onClick={onNewStudy}>
+              Create First DoE Study
+            </Button>
           </div>
         ) : filteredStudies.length === 0 ? (
-          <div className="py-10 text-center text-sm text-slate-500">
-            No DOE studies match your current filter.
+          <div className="py-8 text-center text-sm text-[var(--text-secondary)]">
+            No DoE studies match your current filter.
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {filteredStudies.map((s) => {
               const uo = uoMap.get(s.unit_operation_id);
               const runCount = Number(s.design_evaluation?.num_runs) || s.run_budget;
               const shortDesign = shortenDesignName(s.selected_design);
-              const progress = estimateWorkflowProgress(s);
+              const stage = getStudyStage(s);
+              const statusBadge = getStudyStatusBadge(s);
+              const completed = isStudyCompleted(s);
 
               return (
-                <div
+                <Card
                   key={s.id}
-                  onClick={() => onOpenStudy(s)}
-                  className="card-interactive group rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm hover:border-indigo-300 cursor-pointer flex flex-col justify-between gap-4"
+                  interactive
+                  padding="sm"
+                  onClick={() => openPrimaryAction(s)}
+                  className="group flex flex-col justify-between gap-3 cursor-pointer"
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-base font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
-                          {s.name}
-                        </h3>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-bold text-[var(--text-primary)] group-hover:text-[var(--color-primary-text)] transition-colors">
+                            {s.name}
+                          </h3>
+                          <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+                        </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                          {uo && (
-                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/60">
-                              {uo.name}
-                            </span>
-                          )}
-                          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200/70">
-                            {s.objective}
-                          </span>
-                          {shortDesign ? (
-                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 tabular-nums">
-                              {shortDesign} · {runCount} Runs
-                            </span>
-                          ) : (
-                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/70 tabular-nums">
-                              Plan Pending · ~{runCount} Runs
-                            </span>
-                          )}
+                          {uo && <Badge tone="primary">{uo.name}</Badge>}
+                          <Badge tone="neutral">{s.objective}</Badge>
+                          <Badge tone="neutral" className="tabular-nums">
+                            {shortDesign ? `${shortDesign} · ${runCount} Runs` : `Plan Pending · ~${runCount} Runs`}
+                          </Badge>
                         </div>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+                      <ArrowRight className="w-4 h-4 text-[var(--text-secondary)] group-hover:text-[var(--color-primary-text)] group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
                     </div>
 
-                    {/* Mini 30-Step Workflow Progress Bar */}
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center justify-between text-[11px] tabular-nums">
-                        <span className="font-medium text-slate-500">{progress.stepLabel}</span>
-                        <span className="font-semibold text-indigo-700">{progress.pct}%</span>
+                    {/* Current Stage Progress Bar */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs tabular-nums">
+                        <span className="font-medium text-[var(--text-secondary)]">{stage.stageName}</span>
+                        <span className="font-semibold text-[var(--color-primary-text)]">{stage.pct}%</span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300"
-                          style={{ width: `${progress.pct}%` }}
+                          className="h-full rounded-full bg-[var(--color-primary)] transition-all duration-300"
+                          style={{ width: `${stage.pct}%` }}
                         />
                       </div>
                     </div>
                   </div>
 
-                  {/* Quick-Action Hover Buttons */}
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <span className="text-[11px] text-slate-400 tabular-nums">
-                      Status: <strong className="text-slate-600">{s.status}</strong>
+                  {/* Footer */}
+                  <div className="pt-2.5 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                      Workflow: <strong className="text-[var(--text-primary)]">{s.status}</strong>
                     </span>
 
-                    <div className="flex items-center gap-1.5 opacity-90 group-hover:opacity-100 transition-opacity">
-                      <button
-                        type="button"
-                        onClick={() => onOpenStudy(s, s.selected_design ? 'matrix' : 'plan')}
-                        className="btn-press inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-[11px] font-semibold hover:bg-indigo-100 cursor-pointer"
+                    {completed && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex items-center gap-1.5 opacity-95 group-hover:opacity-100 transition-opacity"
                       >
-                        <Play className="w-3 h-3" /> Resume
-                      </button>
-                      {s.selected_design && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenStudy(s, 'matrix')}
-                          className="btn-press inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white text-slate-700 border border-slate-200 text-[11px] font-medium hover:bg-slate-50 cursor-pointer"
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => openPrimaryAction(s)}
                         >
-                          <Table className="w-3 h-3" /> View Matrix
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={duplicatingId === s.id}
-                        onClick={async () => {
-                          setDuplicatingId(s.id);
-                          try {
-                            await onDuplicateStudy(s);
-                          } finally {
-                            setDuplicatingId(null);
-                          }
-                        }}
-                        className="btn-press inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white text-slate-600 border border-slate-200 text-[11px] font-medium hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Copy className="w-3 h-3" />
-                        {duplicatingId === s.id ? 'Copying…' : 'Duplicate'}
-                      </button>
-                    </div>
+                          <BarChart3 className="w-3 h-3" /> View Results
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                </div>
+                </Card>
               );
             })}
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 };

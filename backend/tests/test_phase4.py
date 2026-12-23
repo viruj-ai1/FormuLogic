@@ -64,12 +64,9 @@ def test_phase4_design_generation_evaluation_and_approval():
     assert ev["estimable"] is True
     assert ev["d_efficiency"] > 0
 
-    # Step 15: List runs & Export CSV
+    # Step 15: List runs
     runs = client.get(f"/api/doe-studies/{sid}/runs").json()
     assert len(runs) == 15
-    csv_res = client.get(f"/api/doe-studies/{sid}/export-csv")
-    assert csv_res.status_code == 200
-    assert "RUN-001" in csv_res.text
 
     # Step 16: Scientist Review & Approval
     rev = client.post(

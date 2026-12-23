@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { SHOW_WARNINGS } from '../config/featureFlags';
 import {
   Activity,
   AlertTriangle,
@@ -25,6 +26,7 @@ import {
 import type { DesignRecommendation, DoeFactor, DoeStudy } from '../api/client';
 import { TermPopover } from './TermPopover';
 import { ReviewCommentPill } from './ReviewCommentPill';
+import { SectionHeader } from './ui';
 
 export interface ModelFormState {
   main_effects: boolean;
@@ -92,7 +94,7 @@ const SCENARIOS: readonly ScenarioDef[] = [
   },
   {
     id: 'optimization',
-    title: 'Optimization / Sweet Spot',
+    title: 'Optimization / Optimal Conditions',
     subtitle: 'Find peak yield, purity, or separation',
     example:
       'Maps curved peaks where performance rises to an optimum and drops if pushed too far (e.g., >65 °C degradation).',
@@ -145,7 +147,7 @@ const RadialScoreGauge: React.FC<{ score: number; highlight?: boolean }> = ({
   const r = 18;
   const c = 2 * Math.PI * r;
   const offset = c * (1 - clamped / 100);
-  const strokeColor = highlight ? '#059669' : '#4f46e5';
+  const strokeColor = highlight ? '#15803D' : '#1D4ED8';
   const trackColor = highlight ? '#d1fae5' : '#e0e7ff';
 
   return (
@@ -177,7 +179,7 @@ const RadialScoreGauge: React.FC<{ score: number; highlight?: boolean }> = ({
       </svg>
       <span
         className={`absolute text-[11px] font-bold tabular-nums ${
-          highlight ? 'text-emerald-700' : 'text-indigo-700'
+          highlight ? 'text-emerald-700' : 'text-[var(--color-primary)]'
         }`}
       >
         {clamped}%
@@ -217,7 +219,7 @@ function getChemistDesignMeta(
     case 'ccd':
       return {
         headline: 'Central Composite Design (CCD)',
-        bestFor: 'Best for mapping curved peaks & finding the sweet spot',
+        bestFor: 'Best for mapping curved peaks & finding the optimum',
         altLabel: 'Alternative — Full Response Surface',
         whatYouDo: faceCentered
           ? 'Tests 3 settings per parameter (low, center, high) at corners, face centers, and repeat center points—keeping every run inside your ±1 limits.'
@@ -309,7 +311,7 @@ const DesignMiniDiagram: React.FC<{ kind: DesignKind; faceCentered?: boolean }> 
     return (
       <svg
         viewBox="0 0 72 72"
-        className="w-14 h-14 shrink-0 text-indigo-600"
+        className="w-14 h-14 shrink-0 text-[var(--color-primary)]"
         aria-label="Central Composite Design schematic"
       >
         <rect
@@ -343,7 +345,7 @@ const DesignMiniDiagram: React.FC<{ kind: DesignKind; faceCentered?: boolean }> 
     return (
       <svg
         viewBox="0 0 72 72"
-        className="w-14 h-14 shrink-0 text-indigo-600"
+        className="w-14 h-14 shrink-0 text-[var(--color-primary)]"
         aria-label="Box-Behnken Design schematic"
       >
         <rect
@@ -377,7 +379,7 @@ const DesignMiniDiagram: React.FC<{ kind: DesignKind; faceCentered?: boolean }> 
     return (
       <svg
         viewBox="0 0 72 72"
-        className="w-14 h-14 shrink-0 text-indigo-600"
+        className="w-14 h-14 shrink-0 text-[var(--color-primary)]"
         aria-label="2-Level Factorial schematic"
       >
         <rect
@@ -403,7 +405,7 @@ const DesignMiniDiagram: React.FC<{ kind: DesignKind; faceCentered?: boolean }> 
     return (
       <svg
         viewBox="0 0 72 72"
-        className="w-14 h-14 shrink-0 text-indigo-600"
+        className="w-14 h-14 shrink-0 text-[var(--color-primary)]"
         aria-label="Mixture Design schematic"
       >
         <polygon
@@ -428,7 +430,7 @@ const DesignMiniDiagram: React.FC<{ kind: DesignKind; faceCentered?: boolean }> 
     return (
       <svg
         viewBox="0 0 72 72"
-        className="w-14 h-14 shrink-0 text-indigo-600"
+        className="w-14 h-14 shrink-0 text-[var(--color-primary)]"
         aria-label="Split-Plot Design schematic"
       >
         <rect x="10" y="12" width="22" height="48" rx="4" fill="#eef2ff" stroke="currentColor" strokeOpacity="0.4" />
@@ -447,7 +449,7 @@ const DesignMiniDiagram: React.FC<{ kind: DesignKind; faceCentered?: boolean }> 
   return (
     <svg
       viewBox="0 0 72 72"
-      className="w-14 h-14 shrink-0 text-indigo-600"
+      className="w-14 h-14 shrink-0 text-[var(--color-primary)]"
       aria-label="Balanced Experimental Design schematic"
     >
       <rect
@@ -472,6 +474,13 @@ const DesignMiniDiagram: React.FC<{ kind: DesignKind; faceCentered?: boolean }> 
   );
 };
 
+function formatDesignName(name: string, factorCount: number): string {
+  if (/2-level.*factorial/i.test(name)) {
+    return factorCount <= 4 ? 'Full Factorial' : 'Fractional Factorial';
+  }
+  return name;
+}
+
 export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
   selectedStudy,
   factors,
@@ -485,7 +494,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
   onGoToFactors,
 }) => {
   const [selectedDesignName, setSelectedDesignName] = useState<string>('');
-  const [faceCenteredCCD, setFaceCenteredCCD] = useState<boolean>(false);
+  const [faceCenteredCCD] = useState<boolean>(false);
   const [showCompare, setShowCompare] = useState<boolean>(false);
   const [expandedStats, setExpandedStats] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -572,69 +581,42 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
   return (
     <div className="space-y-6 animate-step-in">
       {/* Unified Step Header */}
-      <div className="card-surface overflow-hidden">
-        <div className="h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500" />
-        <div className="bg-gradient-to-r from-indigo-50/70 via-white to-violet-50/50 p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0 shadow-2xs">
-              <FlaskConical className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 uppercase tracking-wider mb-0.5">
-                Step 11 · Experimental Plan Setup
-              </div>
-              <h3 className="text-lg font-bold text-slate-900">
-                From Chemistry Goal to Your Lab Run Plan
-              </h3>
-              <p className="text-sm text-slate-500 mt-0.5">
-                Tell us what you want to learn at the bench in Part A—Part B updates live with the best-fit experimental plan.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200/80 text-slate-700 font-medium shadow-2xs">
-              <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[11px] font-bold flex items-center justify-center">
-                A
-              </span>
-              Chemistry Goal
-            </span>
-            <span className="text-slate-400">→</span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200/80 text-slate-700 font-medium shadow-2xs">
-              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center">
-                B
-              </span>
-              Recommended Lab Plan
-            </span>
-          </div>
-        </div>
-      </div>
+      <SectionHeader
+        icon={<FlaskConical className="w-5 h-5" />}
+        eyebrow="Step 11 · Experimental Plan Setup"
+        title="From Chemistry Goal to Your Lab Run Plan"
+        subtitle="Tell us what you want to learn at the bench in Part A—Part B updates live with the best-fit experimental plan."
+        steps={[
+          { letter: 'A', label: 'Chemistry Goal' },
+          { letter: 'B', label: 'Recommended Lab Plan' },
+        ]}
+      />
 
       {/* PART A: Define Your Chemistry Goal */}
       <section className="card-surface p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--color-primary-soft)] border border-[var(--color-primary-border)] text-[var(--color-primary)] flex items-center justify-center shrink-0">
               <SlidersHorizontal className="w-4 h-4" />
             </div>
             <div>
-              <h4 className="text-base font-semibold text-slate-900">
+              <h4 className="text-base font-semibold text-[var(--text-primary)]">
                 Part A · Define Your Chemistry Goal
               </h4>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Choose the behavior you expect in the reaction—no statistical jargon required.
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 text-xs">
-            <span className="font-medium text-slate-500">Estimated Lab Effort</span>
+            <span className="font-medium text-[var(--text-secondary)]">Estimated Lab Effort</span>
             <div className="flex items-center gap-1" aria-hidden="true">
               {[1, 2, 3].map((seg) => (
                 <span
                   key={seg}
                   className={`h-2 w-4 rounded-full transition-colors duration-200 ${
-                    seg <= runImpact.segments ? runImpact.barClass : 'bg-slate-200'
+                    seg <= runImpact.segments ? runImpact.barClass : 'bg-[var(--surface-subtle)]'
                   }`}
                 />
               ))}
@@ -672,41 +654,41 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                     ...sc.terms,
                   }))
                 }
-                className={`min-h-[44px] text-left p-5 rounded-xl border cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${
+                className={`min-h-[44px] text-left p-5 rounded-xl border cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2 ${
                   isSelected
-                    ? 'border-indigo-500 bg-indigo-50/30 ring-4 ring-indigo-500/10 shadow-sm'
-                    : 'border-slate-200/80 bg-white shadow-sm hover:border-indigo-300/80 hover:shadow-md'
+                    ? 'border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] ring-4 ring-[var(--color-primary)] shadow-sm'
+                    : 'border-[var(--border)] bg-[var(--surface-card)] shadow-sm hover:border-[var(--color-primary-border)] hover:shadow-md'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0 mt-0.5">
+                    <div className="w-9 h-9 rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] border border-[var(--color-primary-border)] flex items-center justify-center shrink-0 mt-0.5">
                       <ScenarioIcon className="w-4 h-4" />
                     </div>
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-semibold text-slate-900">{sc.title}</span>
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">{sc.title}</span>
                         {isRecommended && (
                           <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70">
                             Recommended
                           </span>
                         )}
                       </div>
-                      <div className="text-xs font-medium text-indigo-700 mt-0.5">{sc.subtitle}</div>
+                      <div className="text-xs font-medium text-[var(--color-primary)] mt-0.5">{sc.subtitle}</div>
                     </div>
                   </div>
                   {isSelected ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-600 text-white shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--color-primary)] text-white shrink-0">
                       <CheckCircle2 className="w-3 h-3" />
                       Active
                     </span>
                   ) : (
-                    <span className="w-4 h-4 rounded-full border border-slate-300 bg-white shrink-0 mt-0.5" />
+                    <span className="w-4 h-4 rounded-full border border-[var(--border)] bg-[var(--surface-card)] shrink-0 mt-0.5" />
                   )}
                 </div>
-                <p className="text-xs text-slate-500 mt-2 leading-relaxed">{sc.example}</p>
+                <p className="text-xs text-[var(--text-secondary)] mt-2 leading-relaxed">{sc.example}</p>
                 <div className="mt-3">
-                  <span className="inline-block text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+                  <span className="inline-block text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)] border border-[var(--color-primary-border)]">
                     {sc.pill}
                   </span>
                 </div>
@@ -716,33 +698,8 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
         </div>
 
         {/* Standalone Split-Run Toggle */}
-        <label
-          className={`min-h-[44px] flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-all duration-150 focus-within:ring-2 focus-within:ring-indigo-500 ${
-            modelForm.blocking_effects
-              ? 'border-indigo-300 bg-indigo-50/40 ring-1 ring-indigo-200/60'
-              : 'border-slate-200/80 bg-slate-50/60 hover:bg-slate-50 hover:border-slate-300'
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={modelForm.blocking_effects}
-            onChange={(e) =>
-              setModelForm((prev) => ({ ...prev, blocking_effects: e.target.checked }))
-            }
-            className="mt-0.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer shrink-0"
-          />
-          <div className="flex-1">
-            <div className="text-sm font-semibold text-slate-900">
-              Will runs be split across different days, reagent lots, or instruments?
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Separates day-to-day, reagent-batch, or equipment variation from true reaction behavior—Part B updates automatically.
-            </p>
-          </div>
-        </label>
-
-        <p className="text-xs text-slate-500 flex items-center gap-1.5 tabular-nums">
-          <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <p className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 tabular-nums">
+          <Info className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
           {runImpact.note}
         </p>
       </section>
@@ -755,17 +712,17 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h4 className="text-base font-semibold text-slate-900">
+              <h4 className="text-base font-semibold text-[var(--text-primary)]">
                 Part B · Your Recommended Lab Plan
               </h4>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Ranked dynamically for your {factors.length} factor{factors.length === 1 ? '' : 's'} and Part A chemistry goal.
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
             {loadingRecommendations && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-indigo-600 font-medium px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-100">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--color-primary)] font-medium px-2.5 py-1 rounded-full bg-[var(--color-primary-soft)] border border-[var(--color-primary-border)]">
                 <Sparkles className="w-3.5 h-3.5 animate-pulse" />
                 Updating recommendations...
               </span>
@@ -777,8 +734,8 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                 aria-expanded={showCompare}
                 className={`btn-press min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                   showCompare
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50'
+                    ? 'bg-[var(--color-primary)] text-white border-[var(--color-primary-border)] shadow-xs'
+                    : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border)] hover:border-[var(--color-primary-border)] hover:bg-[var(--color-primary-soft)]'
                 }`}
               >
                 <Columns3 className="w-3.5 h-3.5" />
@@ -830,9 +787,9 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                 transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 className="overflow-hidden"
               >
-                <div className="rounded-xl border border-indigo-200/80 bg-slate-50/70 p-4 space-y-3">
+                <div className="rounded-xl border border-[var(--color-primary-border)] bg-[var(--surface-canvas)] p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-semibold text-slate-900">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
                       Side-by-Side Design Comparison (Top {compared.length} Candidates)
                     </div>
                     <span className="text-[11px] text-emerald-700 font-medium bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full">
@@ -840,26 +797,26 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                     </span>
                   </div>
 
-                  <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white">
+                  <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface-card)]">
                     <table className="w-full text-xs text-left border-collapse tabular-nums">
                       <thead>
-                        <tr className="bg-slate-50 border-b border-slate-200">
-                          <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 w-44">
+                        <tr className="bg-[var(--surface-canvas)] border-b border-[var(--border)]">
+                          <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] w-44">
                             Metric
                           </th>
                           {compared.map((c) => (
-                            <th key={c.design_name} className="py-2.5 px-3 font-bold text-slate-900 min-w-[170px]">
-                              <div>{c.design_name}</div>
-                              <div className="text-[11px] font-medium text-indigo-700 mt-0.5">
+                            <th key={c.design_name} className="py-2.5 px-3 font-bold text-[var(--text-primary)] min-w-[170px]">
+                              <div>{formatDesignName(c.design_name, factors.length)}</div>
+                              <div className="text-[11px] font-medium text-[var(--color-primary)] mt-0.5">
                                 {c.suitability_score}% Match
                               </div>
                             </th>
                           ))}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-[var(--border)]">
                         <tr>
-                          <td className="py-2.5 px-3 font-medium text-slate-600">Run Count</td>
+                          <td className="py-2.5 px-3 font-medium text-[var(--text-secondary)]">Run Count</td>
                           {compared.map((c) => {
                             const isBest = c.recommended_runs === minRuns;
                             return (
@@ -868,7 +825,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                                   className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-semibold border ${
                                     isBest
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                                      : 'bg-slate-50 text-slate-700 border-slate-200/70'
+                                      : 'bg-[var(--surface-canvas)] text-[var(--text-secondary)] border-[var(--border)]'
                                   }`}
                                 >
                                   {c.recommended_runs} runs{isBest ? ' · Best' : ''}
@@ -878,7 +835,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                           })}
                         </tr>
                         <tr>
-                          <td className="py-2.5 px-3 font-medium text-slate-600">
+                          <td className="py-2.5 px-3 font-medium text-[var(--text-secondary)]">
                             Safety at Extreme Corners
                           </td>
                           {compared.map((c) => {
@@ -899,7 +856,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                           })}
                         </tr>
                         <tr>
-                          <td className="py-2.5 px-3 font-medium text-slate-600">
+                          <td className="py-2.5 px-3 font-medium text-[var(--text-secondary)]">
                             Curvature Accuracy
                           </td>
                           {compared.map((c) => {
@@ -910,7 +867,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                                   className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-medium border ${
                                     cur.best
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 font-semibold'
-                                      : 'bg-slate-50 text-slate-600 border-slate-200/70'
+                                      : 'bg-[var(--surface-canvas)] text-[var(--text-secondary)] border-[var(--border)]'
                                   }`}
                                 >
                                   {cur.label}
@@ -920,7 +877,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                           })}
                         </tr>
                         <tr>
-                          <td className="py-2.5 px-3 font-medium text-slate-600">
+                          <td className="py-2.5 px-3 font-medium text-[var(--text-secondary)]">
                             Constraint Support
                           </td>
                           {compared.map((c) => (
@@ -929,7 +886,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                                 className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-medium border ${
                                   c.supports_constraints
                                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 font-semibold'
-                                    : 'bg-slate-50 text-slate-600 border-slate-200/70'
+                                    : 'bg-[var(--surface-canvas)] text-[var(--text-secondary)] border-[var(--border)]'
                                 }`}
                               >
                                 {c.supports_constraints ? 'Supported' : 'Standard Box'}
@@ -938,7 +895,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                           ))}
                         </tr>
                         <tr>
-                          <td className="py-2.5 px-3 font-medium text-slate-600">
+                          <td className="py-2.5 px-3 font-medium text-[var(--text-secondary)]">
                             Estimated Lab Days
                           </td>
                           {compared.map((c) => {
@@ -950,7 +907,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                                   className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-medium border ${
                                     isBest
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 font-semibold'
-                                      : 'bg-slate-50 text-slate-700 border-slate-200/70'
+                                      : 'bg-[var(--surface-canvas)] text-[var(--text-secondary)] border-[var(--border)]'
                                   }`}
                                 >
                                   ~{days} {days === 1 ? 'day' : 'days'}
@@ -959,8 +916,8 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                             );
                           })}
                         </tr>
-                        <tr className="bg-slate-50/50">
-                          <td className="py-2.5 px-3 font-medium text-slate-600">Selection</td>
+                        <tr className="bg-[var(--surface-canvas)]">
+                          <td className="py-2.5 px-3 font-medium text-[var(--text-secondary)]">Selection</td>
                           {compared.map((c) => {
                             const isChosen = chosenDesign?.design_name === c.design_name;
                             return (
@@ -970,8 +927,8 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                                   onClick={() => setSelectedDesignName(c.design_name)}
                                   className={`btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                                     isChosen
-                                      ? 'bg-indigo-600 text-white shadow-xs'
-                                      : 'bg-white text-slate-700 border border-slate-300 hover:border-indigo-400'
+                                      ? 'bg-[var(--color-primary)] text-white shadow-xs'
+                                      : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--color-primary-border)]'
                                   }`}
                                 >
                                   {isChosen ? (
@@ -1005,10 +962,10 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="rounded-xl border border-indigo-200/80 bg-indigo-50/60 p-4 flex items-start gap-3"
+              className="rounded-xl border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] p-4 flex items-start gap-3"
             >
-              <Award className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
-              <div className="text-sm text-indigo-950 leading-relaxed">
+              <Award className="w-5 h-5 text-[var(--color-primary)] shrink-0 mt-0.5" />
+              <div className="text-sm text-[var(--text-primary)] leading-relaxed">
                 <span className="font-semibold">Why we recommend this: </span>
                 Because you chose{' '}
                 <strong>{activeScenario?.title || 'your process model'}</strong> for{' '}
@@ -1040,25 +997,25 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
             {[0, 1].map((skeletonIdx) => (
               <div
                 key={skeletonIdx}
-                className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm animate-pulse"
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface-card)] p-5 shadow-sm animate-pulse"
               >
                 <div className="flex items-start gap-4">
-                  <div className="w-20 h-20 rounded-xl bg-slate-100 hidden sm:block shrink-0" />
+                  <div className="w-20 h-20 rounded-xl bg-[var(--surface-subtle)] hidden sm:block shrink-0" />
                   <div className="flex-1 space-y-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-indigo-100/70 shrink-0" />
-                      <div className="w-9 h-9 rounded-lg bg-indigo-50 shrink-0" />
+                      <div className="w-12 h-12 rounded-full bg-[var(--color-primary-soft)] shrink-0" />
+                      <div className="w-9 h-9 rounded-lg bg-[var(--color-primary-soft)] shrink-0" />
                       <div className="space-y-1.5 flex-1">
-                        <div className="h-4 w-56 rounded bg-slate-200/80" />
-                        <div className="h-4 w-40 rounded-full bg-indigo-100/60" />
+                        <div className="h-4 w-56 rounded bg-[var(--surface-subtle)]" />
+                        <div className="h-4 w-40 rounded-full bg-[var(--color-primary-soft)]" />
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <div className="h-6 w-24 rounded-lg bg-slate-100" />
-                      <div className="h-6 w-36 rounded-lg bg-slate-100" />
+                      <div className="h-6 w-24 rounded-lg bg-[var(--surface-subtle)]" />
+                      <div className="h-6 w-36 rounded-lg bg-[var(--surface-subtle)]" />
                     </div>
-                    <div className="h-4 w-full max-w-xl rounded bg-slate-100" />
-                    <div className="h-10 w-full rounded-lg bg-slate-50 border border-slate-100" />
+                    <div className="h-4 w-full max-w-xl rounded bg-[var(--surface-subtle)]" />
+                    <div className="h-10 w-full rounded-lg bg-[var(--surface-canvas)] border border-[var(--border)]" />
                   </div>
                 </div>
               </div>
@@ -1086,24 +1043,24 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
         )}
 
         {!loadingRecommendations && !recommendError && factors.length === 0 && (
-          <div className="bg-slate-50/70 rounded-xl border border-dashed border-slate-300/90 p-10 text-center flex flex-col items-center space-y-3">
-            <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-500 flex items-center justify-center">
+          <div className="bg-[var(--surface-canvas)] rounded-xl border border-dashed border-[var(--border)] p-10 text-center flex flex-col items-center space-y-3">
+            <div className="w-11 h-11 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center">
               <Sliders className="w-5 h-5" />
             </div>
-            <p className="text-sm text-slate-600 max-w-md">
+            <p className="text-sm text-[var(--text-secondary)] max-w-md">
               Add at least one process parameter in <strong>Step 9 · Factors</strong> so we can recommend an experimental plan.
             </p>
             <button
               type="button"
               onClick={onGoToFactors}
-              className="btn-press px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer shadow-xs"
+              className="btn-press px-4 py-2 rounded-lg bg-[var(--color-primary)] text-white text-sm font-medium hover:bg-[var(--color-primary-hover)] cursor-pointer shadow-xs"
             >
               Go to Step 9 · Factors
             </button>
           </div>
         )}
 
-        {!loadingRecommendations && !recommendError && chosenDesign && !chosenDesign.feasible && (
+        {SHOW_WARNINGS && !loadingRecommendations && !recommendError && chosenDesign && !chosenDesign.feasible && (
           <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 text-xs text-amber-950">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -1159,17 +1116,17 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                     ease: [0.16, 1, 0.3, 1],
                   }}
                   onClick={() => setSelectedDesignName(rec.design_name)}
-                  className={`rounded-xl border p-5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${
+                  className={`rounded-xl border p-5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2 ${
                     isChosen
-                      ? 'border-indigo-500 bg-indigo-50/30 ring-4 ring-indigo-500/10 shadow-sm'
-                      : 'border-slate-200/80 bg-white shadow-sm hover:border-indigo-300/80 hover:shadow-md'
+                      ? 'border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] ring-4 ring-[var(--color-primary)] shadow-sm'
+                      : 'border-[var(--border)] bg-[var(--surface-card)] shadow-sm hover:border-[var(--color-primary-border)] hover:shadow-md'
                   }`}
                 >
                   <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                     <div className="flex items-start gap-4 flex-1">
-                      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 hidden sm:flex flex-col items-center justify-center gap-1.5 shadow-2xs shrink-0">
+                      <div className="rounded-xl bg-[var(--surface-canvas)] border border-[var(--border)] p-2.5 hidden sm:flex flex-col items-center justify-center gap-1.5 shadow-2xs shrink-0">
                         <DesignMiniDiagram kind={kind} faceCentered={kind === 'ccd' && faceCenteredCCD} />
-                        <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                        <span className="text-[10px] font-medium text-[var(--text-secondary)] uppercase tracking-wide">
                           {kind === 'ccd'
                             ? faceCenteredCCD
                               ? 'Face-Centered'
@@ -1191,14 +1148,14 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                         <div className="flex flex-wrap items-center gap-2.5">
                           <RadialScoreGauge score={rec.suitability_score} highlight={isTop} />
 
-                          <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0">
+                          <div className="w-9 h-9 rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] border border-[var(--color-primary-border)] flex items-center justify-center shrink-0">
                             <DesignIcon className="w-4 h-4" />
                           </div>
 
                           <div className="flex-1 min-w-[200px]">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h5 className="text-base font-bold text-slate-900">
-                                {rec.design_name}
+                              <h5 className="text-base font-bold text-[var(--text-primary)]">
+                                {formatDesignName(rec.design_name, factors.length)}
                               </h5>
                               <ReviewCommentPill
                                 studyId={selectedStudy.id}
@@ -1215,11 +1172,11 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                             </div>
                             <div className="flex flex-wrap items-center gap-2 mt-1">
                               {isTop ? (
-                                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+                                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)] border border-[var(--color-primary-border)]">
                                   Recommended · {meta.bestFor}
                                 </span>
                               ) : (
-                                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+                                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)] border border-[var(--color-primary-border)]">
                                   {meta.altLabel}
                                 </span>
                               )}
@@ -1229,15 +1186,15 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
 
                         {/* Lab Effort Strip */}
                         <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-semibold border border-indigo-200/60">
-                            <FlaskConical className="w-3.5 h-3.5 text-indigo-600" />
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] font-semibold border border-[var(--color-primary-border)]">
+                            <FlaskConical className="w-3.5 h-3.5 text-[var(--color-primary)]" />
                             {rec.recommended_runs} Lab Runs
                           </span>
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-medium border border-emerald-200/60">
                             <Layers className="w-3.5 h-3.5 text-emerald-600" />~{centerReplicates} center replicates
                           </span>
                           {modelForm.blocking_effects && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-medium border border-indigo-200/60">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] font-medium border border-[var(--color-primary-border)]">
                               <Clock className="w-3.5 h-3.5" />
                               {estimatedBlocks} blocks / lab days
                             </span>
@@ -1245,58 +1202,11 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                         </div>
 
                         {/* What you'll actually do in the lab */}
-                        <div className="text-sm text-slate-700 leading-relaxed">
-                          <span className="font-semibold text-slate-900">
+                        <div className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                          <span className="font-semibold text-[var(--text-primary)]">
                             What you&apos;ll actually do in the lab:{' '}
                           </span>
                           {meta.whatYouDo}
-                        </div>
-
-                        {/* Safety & Practical Tradeoffs */}
-                        <div
-                          className={`rounded-lg px-3 py-2 text-xs flex items-start gap-2 border ${
-                            kind === 'bbd'
-                              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-                              : kind === 'ccd' && !faceCenteredCCD
-                                ? 'bg-amber-50/70 border-amber-200 text-amber-900'
-                                : 'bg-slate-50 border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {kind === 'bbd' ? (
-                            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                          ) : (
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                          )}
-                          <div className="space-y-1.5 flex-1">
-                            <div>
-                              <strong>Lab safety &amp; tradeoffs:</strong> {meta.safetyTradeoff}
-                              {kind === 'ccd' && (
-                                <span className="ml-1.5">
-                                  <TermPopover termKey="Axial Points" label="What are Axial Points?" />
-                                </span>
-                              )}
-                              {kind === 'factorial' && (
-                                <span className="ml-1.5">
-                                  <TermPopover termKey="Resolution IV/V" label="About Resolution IV/V" />
-                                </span>
-                              )}
-                            </div>
-
-                            {kind === 'ccd' && (
-                              <label
-                                onClick={(e) => e.stopPropagation()}
-                                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 pt-1 font-medium text-slate-800 cursor-pointer"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={faceCenteredCCD}
-                                  onChange={(e) => setFaceCenteredCCD(e.target.checked)}
-                                  className="h-5 w-5 sm:h-3.5 sm:w-3.5 rounded border-slate-300 text-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                />
-                                Enable Face-Centered mode (keep all points within ±1 operating limits)
-                              </label>
-                            )}
-                          </div>
                         </div>
 
                         {/* Collapsible Advanced Statistical Details */}
@@ -1309,7 +1219,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                                 [rec.design_name]: !prev[rec.design_name],
                               }))
                             }
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-indigo-700 cursor-pointer btn-press"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--color-primary)] cursor-pointer btn-press"
                           >
                             <ChevronDown
                               className={`w-3.5 h-3.5 transition-transform duration-200 ${
@@ -1328,40 +1238,40 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                                 className="overflow-hidden"
                               >
-                                <div className="mt-2.5 rounded-lg bg-slate-50 border border-slate-200/80 p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
+                                <div className="mt-2.5 rounded-lg bg-[var(--surface-canvas)] border border-[var(--border)] p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
                                   <div>
-                                    <div className="text-slate-500 flex items-center gap-1">
+                                    <div className="text-[var(--text-secondary)] flex items-center gap-1">
                                       <TermPopover termKey="Residual DF" />
                                     </div>
-                                    <div className="font-semibold text-slate-900 mt-0.5">
+                                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">
                                       {rec.df_residual}
                                     </div>
                                   </div>
                                   <div>
-                                    <div className="text-slate-500 flex items-center gap-1">
+                                    <div className="text-[var(--text-secondary)] flex items-center gap-1">
                                       <TermPopover termKey="Lack-of-Fit DF" />
                                     </div>
-                                    <div className="font-semibold text-slate-900 mt-0.5">
+                                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">
                                       {rec.df_lack_of_fit}
                                     </div>
                                   </div>
                                   <div>
-                                    <div className="text-slate-500 flex items-center gap-1">
+                                    <div className="text-[var(--text-secondary)] flex items-center gap-1">
                                       <TermPopover termKey="Pure Error DF" />
                                     </div>
-                                    <div className="font-semibold text-slate-900 mt-0.5">
+                                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">
                                       {rec.pure_error_df}
                                     </div>
                                   </div>
                                   <div title="Number of model coefficients required by your Part A chemistry goal.">
-                                    <div className="text-slate-500 flex items-center gap-1">
-                                      Model Terms (p) <HelpCircle className="w-3 h-3 text-slate-400" />
+                                    <div className="text-[var(--text-secondary)] flex items-center gap-1">
+                                      Model Terms (p) <HelpCircle className="w-3 h-3 text-[var(--text-secondary)]" />
                                     </div>
-                                    <div className="font-semibold text-slate-900 mt-0.5">
+                                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">
                                       {rec.estimated_coefficients}
                                     </div>
                                   </div>
-                                  <div className="col-span-2 sm:col-span-4 pt-2 border-t border-slate-200/80 text-slate-600">
+                                  <div className="col-span-2 sm:col-span-4 pt-2 border-t border-[var(--border)] text-[var(--text-secondary)]">
                                     <strong>
                                       <TermPopover termKey="VIF" label="VIF & Orthogonality" />:
                                     </strong>{' '}
@@ -1380,8 +1290,8 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
                       <span
                         className={`btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border ${
                           isChosen
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                            : 'bg-white text-slate-700 border-slate-300'
+                            ? 'bg-[var(--color-primary)] text-white border-[var(--color-primary-border)] shadow-xs'
+                            : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border)]'
                         }`}
                       >
                         {isChosen ? (
@@ -1404,16 +1314,16 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
 
       {/* Sticky Glassmorphic Summary & CTA Footer */}
       {factors.length > 0 && chosenDesign && (
-        <div className="sticky bottom-0 z-20 backdrop-blur-md bg-white/85 border-t border-slate-200 shadow-[0_-6px_20px_-6px_rgba(15,23,42,0.08)] rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div className="sticky bottom-0 z-20 backdrop-blur-md bg-[var(--surface-card)] border-t border-[var(--border)] shadow-[0_-6px_20px_-6px_rgba(15,23,42,0.08)] rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
             <div className="flex items-center gap-2">
-              <span className="font-medium text-slate-500">Run Impact</span>
+              <span className="font-medium text-[var(--text-secondary)]">Run Impact</span>
               <div className="flex items-center gap-1" aria-hidden="true">
                 {[1, 2, 3].map((seg) => (
                   <span
                     key={seg}
                     className={`h-2 w-3.5 rounded-full transition-colors duration-200 ${
-                      seg <= runImpact.segments ? runImpact.barClass : 'bg-slate-200'
+                      seg <= runImpact.segments ? runImpact.barClass : 'bg-[var(--surface-subtle)]'
                     }`}
                   />
                 ))}
@@ -1426,12 +1336,12 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
               </span>
             </div>
 
-            <span className="hidden sm:block h-4 w-px bg-slate-200" aria-hidden="true" />
+            <span className="hidden sm:block h-4 w-px bg-[var(--surface-subtle)]" aria-hidden="true" />
 
-            <div className="text-slate-600">
+            <div className="text-[var(--text-secondary)]">
               Plan:{' '}
-              <strong className="text-slate-900">
-                {chosenDesign.design_name} ({chosenDesign.recommended_runs} runs)
+              <strong className="text-[var(--text-primary)]">
+                {formatDesignName(chosenDesign.design_name, factors.length)} ({chosenDesign.recommended_runs} runs)
               </strong>
             </div>
           </div>
@@ -1440,7 +1350,7 @@ export const ExperimentalPlanSetup: React.FC<ExperimentalPlanSetupProps> = ({
             type="button"
             onClick={handleConfirm}
             disabled={submitting || loadingRecommendations}
-            className="btn-press inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-sm font-semibold disabled:opacity-60 cursor-pointer shadow-md shadow-indigo-500/25"
+            className="btn-press inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-sm font-semibold disabled:opacity-60 cursor-pointer shadow-md shadow-[var(--shadow-xs)]"
           >
             <Sparkles className="w-4 h-4" />
             {submitting

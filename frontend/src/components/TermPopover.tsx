@@ -75,10 +75,10 @@ export const TermPopover: React.FC<{
           type="button"
           onMouseEnter={handleOpen}
           onMouseLeave={handleClose}
-          className="inline-flex items-center gap-1 underline decoration-dotted decoration-slate-400 underline-offset-2 hover:text-indigo-600 hover:decoration-indigo-400 cursor-help transition-colors"
+          className="inline-flex items-center gap-1 underline decoration-dotted decoration-slate-400 underline-offset-2 hover:text-[var(--color-primary)] hover:decoration-[var(--color-primary)] cursor-help transition-colors"
         >
           <span>{label ?? termKey}</span>
-          <HelpCircle className="w-3 h-3 text-slate-400 shrink-0" />
+          <HelpCircle className="w-3 h-3 text-[var(--text-secondary)] shrink-0" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -87,11 +87,11 @@ export const TermPopover: React.FC<{
           align="start"
           onMouseEnter={handleOpen}
           onMouseLeave={handleClose}
-          className="z-50 w-72 rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-3.5 shadow-xl text-xs text-slate-700 space-y-1.5 animate-step-in"
+          className="z-50 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface-card)] backdrop-blur-md p-3.5 shadow-xl text-xs text-[var(--text-secondary)] space-y-1.5 animate-step-in"
         >
-          <div className="font-semibold text-slate-900">{entry.title}</div>
-          <p className="leading-relaxed text-slate-600">{entry.explanation}</p>
-          <div className="rounded-lg bg-indigo-50/70 border border-indigo-100 px-2.5 py-1.5 text-[11px] text-indigo-900">
+          <div className="font-semibold text-[var(--text-primary)]">{entry.title}</div>
+          <p className="leading-relaxed text-[var(--text-secondary)]">{entry.explanation}</p>
+          <div className="rounded-lg bg-[var(--color-primary-soft)] border border-[var(--color-primary-border)] px-2.5 py-1.5 text-[11px] text-[var(--color-primary)]">
             <strong>Example:</strong> {entry.example}
           </div>
           <Popover.Arrow className="fill-white" />

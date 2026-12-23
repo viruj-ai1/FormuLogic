@@ -1,5 +1,11 @@
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.constants import (
+    DEFAULT_PROJECT_DOSAGE_FORM,
+    DEFAULT_PROJECT_SCALE,
+    DEFAULT_PROJECT_VERSION,
+)
 
 
 class ProductCreate(BaseModel):
@@ -30,10 +36,10 @@ class ProjectCreate(BaseModel):
     name: str = Field(..., min_length=1)
     development_stage: str = "Process development"
     objective: str = ""
-    dosage_form: str = ""
-    scale: str = "Laboratory"
+    dosage_form: Optional[str] = DEFAULT_PROJECT_DOSAGE_FORM
+    scale: Optional[str] = DEFAULT_PROJECT_SCALE
     owner: str = ""
-    version: str = "1.0"
+    version: Optional[str] = DEFAULT_PROJECT_VERSION
 
 
 class ProjectUpdate(BaseModel):
@@ -44,7 +50,6 @@ class ProjectUpdate(BaseModel):
     scale: Optional[str] = None
     owner: Optional[str] = None
     version: Optional[str] = None
-    process_flow_approved: Optional[bool] = None
 
 
 class ProjectOut(BaseModel):
@@ -251,9 +256,9 @@ class DoeStudyCreate(BaseModel):
     related_param_ids: List[int] = Field(default_factory=list)
     version: str = "1.0"
     factor_type_summary: str = "Continuous"
-    run_budget: int = 20
-    replicates: int = 0
-    center_points: int = 3
+    run_budget: int = Field(default=20, ge=4)
+    replicates: int = Field(default=0, ge=0)
+    center_points: int = Field(default=3, ge=0)
     has_constraints: bool = False
     has_hard_to_change: bool = False
 
@@ -337,6 +342,27 @@ class DoeRunUpdate(BaseModel):
     exclusion_reason: Optional[str] = None
     changed_by: Optional[str] = None
     change_reason: Optional[str] = None
+
+    @field_validator("response_values")
+    @classmethod
+    def validate_response_values_numeric(cls, v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if v is None:
+            return None
+        cleaned: Dict[str, Any] = {}
+        for k, val in v.items():
+            if val is None or val == "":
+                cleaned[k] = val
+                continue
+            if isinstance(val, bool):
+                raise ValueError(f"Response '{k}' must be a valid number, not boolean.")
+            try:
+                num = float(val)
+            except (TypeError, ValueError):
+                raise ValueError(f"Response '{k}' must be a valid number (got {val!r}).")
+            if num != num:  # NaN check
+                raise ValueError(f"Response '{k}' cannot be NaN.")
+            cleaned[k] = num
+        return cleaned
 
 
 class DesignReviewRequest(BaseModel):

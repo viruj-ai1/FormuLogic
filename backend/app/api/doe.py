@@ -6,7 +6,6 @@ from typing import List
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from app.api.qbd import _row_to_study
-from fastapi.responses import StreamingResponse
 
 from app.core.utils import now_iso as _now_iso
 import database
@@ -22,6 +21,7 @@ from app.services.doe_service import (
     run_monte_carlo_robustness,
     run_statistical_analysis,
 )
+from stats_engine import compute_model_diagnostics
 from app.schemas import (
     CqaCreate, CqaOut, CqaUpdate,
     DesignReviewRequest,
@@ -490,6 +490,155 @@ def generate_development_report(project_id: int):
 
 
 # --- Phase 5: Experimental Execution, Validation & Dataset Locking (Steps 17-19) ---
+@router.put("/api/doe-studies/{study_id}/save-values")
+def save_study_values(study_id: int, payload: dict):
+    """Validate and atomically save batch response/observation edits for a study."""
+    import hashlib
+    import math
+
+    conn = get_connection(database.DB_PATH)
+    try:
+        study = conn.execute("SELECT * FROM doe_studies WHERE id = ?", (study_id,)).fetchone()
+        if not study:
+            raise HTTPException(status_code=404, detail="Study not found")
+
+        responses = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC",
+                (study_id,),
+            ).fetchall()
+        ]
+        resp_by_code = {r["code"]: r for r in responses}
+        runs_by_id = {
+            r["id"]: dict(r)
+            for r in conn.execute(
+                "SELECT * FROM doe_runs WHERE study_id = ?",
+                (study_id,),
+            ).fetchall()
+        }
+
+        updates = payload.get("updates") or []
+        if not isinstance(updates, list):
+            raise HTTPException(status_code=400, detail="updates must be a list")
+
+        cell_errors = []
+        validated_updates = []
+
+        for item in updates:
+            run_id = item.get("run_id")
+            if run_id not in runs_by_id:
+                cell_errors.append({"run_id": run_id, "field": "run_id", "message": "Run not found in this study"})
+                continue
+
+            run_row = runs_by_id[run_id]
+            current_resp = json.loads(run_row["response_values"] or "{}")
+            new_resp_patch = item.get("response_values")
+            merged_resp = dict(current_resp)
+
+            if isinstance(new_resp_patch, dict):
+                for code, raw_val in new_resp_patch.items():
+                    if code not in resp_by_code:
+                        continue
+                    unit = (resp_by_code[code].get("unit") or "").strip().lower()
+                    if raw_val is None or (isinstance(raw_val, str) and raw_val.strip() == ""):
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: value cannot be empty",
+                        })
+                        continue
+                    try:
+                        num = float(raw_val)
+                    except (TypeError, ValueError):
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: must be a number",
+                        })
+                        continue
+                    if not math.isfinite(num):
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: invalid number",
+                        })
+                        continue
+                    if "%" in unit and (num < 0.0 or num > 100.0):
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: percentage must be between 0 and 100",
+                        })
+                        continue
+                    if "ppm" in unit and num < 0.0:
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: value must be >= 0",
+                        })
+                        continue
+                    merged_resp[code] = num
+
+            validated_updates.append((
+                run_id,
+                merged_resp if isinstance(new_resp_patch, dict) else None,
+                item.get("observations") if "observations" in item else None,
+            ))
+
+        if cell_errors:
+            raise HTTPException(
+                status_code=400,
+                detail={"message": "Validation failed", "cell_errors": cell_errors},
+            )
+
+        for run_id, merged_resp, obs in validated_updates:
+            if merged_resp is not None and obs is not None:
+                conn.execute(
+                    "UPDATE doe_runs SET response_values = ?, observations = ? WHERE id = ?",
+                    (json.dumps(merged_resp), str(obs), run_id),
+                )
+            elif merged_resp is not None:
+                conn.execute(
+                    "UPDATE doe_runs SET response_values = ? WHERE id = ?",
+                    (json.dumps(merged_resp), run_id),
+                )
+            elif obs is not None:
+                conn.execute(
+                    "UPDATE doe_runs SET observations = ? WHERE id = ?",
+                    (str(obs), run_id),
+                )
+
+        conn.commit()
+
+        # Compute completion count & SHA-256 hash strictly from saved DB records
+        all_runs = conn.execute(
+            "SELECT id, response_values FROM doe_runs WHERE study_id = ? ORDER BY id ASC",
+            (study_id,),
+        ).fetchall()
+        resp_codes = [r["code"] for r in responses]
+        completed_runs = 0
+        hash_payload = []
+        for r in all_runs:
+            rv = json.loads(r["response_values"] or "{}")
+            hash_payload.append({"id": r["id"], "rv": {k: rv.get(k) for k in sorted(resp_codes)}})
+            if resp_codes and all(rv.get(k) is not None and rv.get(k) != "" for k in resp_codes):
+                completed_runs += 1
+
+        data_hash = hashlib.sha256(
+            json.dumps(hash_payload, sort_keys=True).encode("utf-8")
+        ).hexdigest()[:12]
+        saved_at = _now_iso()
+        return {
+            "saved_at": saved_at,
+            "data_hash": data_hash,
+            "completed_runs": completed_runs,
+            "total_runs": len(all_runs),
+        }
+    finally:
+        conn.close()
+
+
 @router.patch("/api/doe-runs/{run_id}", response_model=DoeRunOut)
 def update_doe_run(run_id: int, payload: DoeRunUpdate):
     conn = get_connection(database.DB_PATH)
@@ -1405,42 +1554,6 @@ def list_doe_runs(study_id: int):
         conn.close()
 
 
-@router.get("/api/doe-studies/{study_id}/export-csv")
-def export_doe_csv(study_id: int):
-    conn = get_connection(database.DB_PATH)
-    try:
-        factors = conn.execute("SELECT * FROM doe_factors WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()
-        responses = conn.execute("SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()
-        runs = conn.execute("SELECT * FROM doe_runs WHERE study_id = ? ORDER BY run_order ASC", (study_id,)).fetchall()
-
-        buf = io.StringIO()
-        writer = csv.writer(buf)
-        header = (
-            ["Run ID", "Run Order", "Std Order", "Block", "Center Point"]
-            + [f"{f['name']} ({f['code']}, {f['unit']})" for f in factors]
-            + [f"{r['name']} ({r['code']}, {r['unit']})" for r in responses]
-        )
-        writer.writerow(header)
-        for run in runs:
-            actual = json.loads(run["actual_values"])
-            resp_vals = json.loads(run["response_values"])
-            row = (
-                [run["run_identifier"], run["run_order"], run["standard_order"], run["block_id"], bool(run["is_center_point"])]
-                + [actual.get(f["code"], "") for f in factors]
-                + [resp_vals.get(r["code"], "") for r in responses]
-            )
-            writer.writerow(row)
-
-        buf.seek(0)
-        return StreamingResponse(
-            iter([buf.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": f"attachment; filename=doe_study_{study_id}_matrix.csv"},
-        )
-    finally:
-        conn.close()
-
-
 @router.post("/api/doe-studies/{study_id}/review-design", response_model=DoeStudyOut)
 def review_doe_design(study_id: int, payload: DesignReviewRequest):
     conn = get_connection(database.DB_PATH)
@@ -1838,6 +1951,155 @@ def generate_development_report(project_id: int):
 
 
 # --- Phase 5: Experimental Execution, Validation & Dataset Locking (Steps 17-19) ---
+@router.put("/api/doe-studies/{study_id}/save-values")
+def save_study_values(study_id: int, payload: dict):
+    """Validate and atomically save batch response/observation edits for a study."""
+    import hashlib
+    import math
+
+    conn = get_connection(database.DB_PATH)
+    try:
+        study = conn.execute("SELECT * FROM doe_studies WHERE id = ?", (study_id,)).fetchone()
+        if not study:
+            raise HTTPException(status_code=404, detail="Study not found")
+
+        responses = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC",
+                (study_id,),
+            ).fetchall()
+        ]
+        resp_by_code = {r["code"]: r for r in responses}
+        runs_by_id = {
+            r["id"]: dict(r)
+            for r in conn.execute(
+                "SELECT * FROM doe_runs WHERE study_id = ?",
+                (study_id,),
+            ).fetchall()
+        }
+
+        updates = payload.get("updates") or []
+        if not isinstance(updates, list):
+            raise HTTPException(status_code=400, detail="updates must be a list")
+
+        cell_errors = []
+        validated_updates = []
+
+        for item in updates:
+            run_id = item.get("run_id")
+            if run_id not in runs_by_id:
+                cell_errors.append({"run_id": run_id, "field": "run_id", "message": "Run not found in this study"})
+                continue
+
+            run_row = runs_by_id[run_id]
+            current_resp = json.loads(run_row["response_values"] or "{}")
+            new_resp_patch = item.get("response_values")
+            merged_resp = dict(current_resp)
+
+            if isinstance(new_resp_patch, dict):
+                for code, raw_val in new_resp_patch.items():
+                    if code not in resp_by_code:
+                        continue
+                    unit = (resp_by_code[code].get("unit") or "").strip().lower()
+                    if raw_val is None or (isinstance(raw_val, str) and raw_val.strip() == ""):
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: value cannot be empty",
+                        })
+                        continue
+                    try:
+                        num = float(raw_val)
+                    except (TypeError, ValueError):
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: must be a number",
+                        })
+                        continue
+                    if not math.isfinite(num):
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: invalid number",
+                        })
+                        continue
+                    if "%" in unit and (num < 0.0 or num > 100.0):
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: percentage must be between 0 and 100",
+                        })
+                        continue
+                    if "ppm" in unit and num < 0.0:
+                        cell_errors.append({
+                            "run_id": run_id,
+                            "code": code,
+                            "message": f"{run_row['run_identifier']} {code}: value must be >= 0",
+                        })
+                        continue
+                    merged_resp[code] = num
+
+            validated_updates.append((
+                run_id,
+                merged_resp if isinstance(new_resp_patch, dict) else None,
+                item.get("observations") if "observations" in item else None,
+            ))
+
+        if cell_errors:
+            raise HTTPException(
+                status_code=400,
+                detail={"message": "Validation failed", "cell_errors": cell_errors},
+            )
+
+        for run_id, merged_resp, obs in validated_updates:
+            if merged_resp is not None and obs is not None:
+                conn.execute(
+                    "UPDATE doe_runs SET response_values = ?, observations = ? WHERE id = ?",
+                    (json.dumps(merged_resp), str(obs), run_id),
+                )
+            elif merged_resp is not None:
+                conn.execute(
+                    "UPDATE doe_runs SET response_values = ? WHERE id = ?",
+                    (json.dumps(merged_resp), run_id),
+                )
+            elif obs is not None:
+                conn.execute(
+                    "UPDATE doe_runs SET observations = ? WHERE id = ?",
+                    (str(obs), run_id),
+                )
+
+        conn.commit()
+
+        # Compute completion count & SHA-256 hash strictly from saved DB records
+        all_runs = conn.execute(
+            "SELECT id, response_values FROM doe_runs WHERE study_id = ? ORDER BY id ASC",
+            (study_id,),
+        ).fetchall()
+        resp_codes = [r["code"] for r in responses]
+        completed_runs = 0
+        hash_payload = []
+        for r in all_runs:
+            rv = json.loads(r["response_values"] or "{}")
+            hash_payload.append({"id": r["id"], "rv": {k: rv.get(k) for k in sorted(resp_codes)}})
+            if resp_codes and all(rv.get(k) is not None and rv.get(k) != "" for k in resp_codes):
+                completed_runs += 1
+
+        data_hash = hashlib.sha256(
+            json.dumps(hash_payload, sort_keys=True).encode("utf-8")
+        ).hexdigest()[:12]
+        saved_at = _now_iso()
+        return {
+            "saved_at": saved_at,
+            "data_hash": data_hash,
+            "completed_runs": completed_runs,
+            "total_runs": len(all_runs),
+        }
+    finally:
+        conn.close()
+
+
 @router.patch("/api/doe-runs/{run_id}", response_model=DoeRunOut)
 def update_doe_run(run_id: int, payload: DoeRunUpdate):
     conn = get_connection(database.DB_PATH)
@@ -2735,5 +2997,209 @@ def sequential_approve(study_id: int, payload: dict):
             added += 1
         conn.commit()
         return {"study_id": study_id, "added_runs": added, "status": "approved"}
+    finally:
+        conn.close()
+
+
+@router.post("/api/doe-studies/{study_id}/final-report/pdf")
+def download_study_final_report_pdf(study_id: int, payload: dict):
+    """Generate and stream a comprehensive QbD/DOE PDF report for the study."""
+    from fastapi.responses import Response
+    from app.services.report_service import build_study_final_report_pdf
+
+    conn = get_connection(database.DB_PATH)
+    try:
+        study_row = conn.execute("SELECT * FROM doe_studies WHERE id = ?", (study_id,)).fetchone()
+        if not study_row:
+            raise HTTPException(status_code=404, detail="DOE study not found")
+        study = _row_to_study(study_row)
+        proj = conn.execute("SELECT * FROM projects WHERE id = ?", (study["project_id"],)).fetchone()
+        prod = (
+            conn.execute("SELECT * FROM products WHERE id = ?", (proj["product_id"],)).fetchone()
+            if proj
+            else None
+        )
+        qtpps = (
+            [dict(r) for r in conn.execute("SELECT * FROM ds_qtpp_items WHERE product_id = ?", (proj["product_id"],)).fetchall()]
+            if proj
+            else []
+        )
+        cqas = (
+            [dict(r) for r in conn.execute("SELECT * FROM cqas WHERE product_id = ?", (proj["product_id"],)).fetchall()]
+            if proj
+            else []
+        )
+        factors = [dict(r) for r in conn.execute("SELECT * FROM doe_factors WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
+        responses = [dict(r) for r in conn.execute("SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
+        runs = [_row_to_run(r) for r in conn.execute("SELECT * FROM doe_runs WHERE study_id = ? ORDER BY run_order ASC", (study_id,)).fetchall()]
+
+        analyses_raw = conn.execute(
+            "SELECT * FROM doe_analyses WHERE study_id = ? ORDER BY id ASC",
+            (study_id,),
+        ).fetchall()
+        analyses = []
+        for a in analyses_raw:
+            d = dict(a)
+            d["results"] = json.loads(d.get("results_json") or "{}")
+            analyses.append(d)
+
+        confirmations = []
+        try:
+            confirmations = [
+                dict(r)
+                for r in conn.execute("SELECT * FROM confirmation_runs WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()
+            ]
+        except Exception:
+            confirmations = []
+
+        pdf_bytes = build_study_final_report_pdf(
+            {
+                "study": study,
+                "project": dict(proj) if proj else {},
+                "product": dict(prod) if prod else {},
+                "qtpp": qtpps,
+                "cqas": cqas,
+                "factors": factors,
+                "responses": responses,
+                "runs": runs,
+                "analyses": analyses,
+                "confirmations": confirmations,
+                "iterations": payload.get("iterations", []),
+                "approval": payload.get("approval", {}),
+                "model_version": payload.get("model_version") or "N/A",
+                "generated_at": _now_iso(),
+            }
+        )
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="QbD_DOE_Report_Study_{study_id}.pdf"'
+            },
+        )
+    finally:
+        conn.close()
+
+
+@router.get("/api/studies/{study_id}/factor-response-analysis")
+def get_factor_response_analysis(study_id: int):
+    """Return factor-vs-response 2D chart data for a DOE study."""
+    from stats_engine import compute_factor_response_analysis
+
+    conn = get_connection(database.DB_PATH)
+    try:
+        study = conn.execute("SELECT * FROM doe_studies WHERE id = ?", (study_id,)).fetchone()
+        if not study:
+            raise HTTPException(status_code=404, detail="DOE study not found")
+        factors = [dict(r) for r in conn.execute("SELECT * FROM doe_factors WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
+        responses = [dict(r) for r in conn.execute("SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
+        raw_runs = conn.execute("SELECT * FROM doe_runs WHERE study_id = ? ORDER BY run_order ASC", (study_id,)).fetchall()
+        runs = []
+        for r in raw_runs:
+            d = dict(r)
+            d["coded_values"] = json.loads(d["coded_values"] or "{}")
+            d["actual_values"] = json.loads(d["actual_values"] or "{}")
+            d["response_values"] = json.loads(d["response_values"] or "{}")
+            runs.append(d)
+        model_row = conn.execute("SELECT * FROM doe_models WHERE study_id = ?", (study_id,)).fetchone()
+        main_eff = bool(model_row["main_effects"]) if model_row else True
+        two_fi = bool(model_row["two_factor_interactions"]) if model_row else False
+        quad = bool(model_row["quadratic_effects"]) if model_row else False
+
+        try:
+            return compute_factor_response_analysis(
+                factors=factors,
+                responses=responses,
+                runs=runs,
+                main_effects_flag=main_eff,
+                two_factor_interactions=two_fi,
+                quadratic_effects=quad,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/api/reports/qbd-doe")
+def get_aggregated_qbd_doe_report(project_id: int, product_id: int = 0):
+    """Return a single typed QbD + DoE report JSON for QA/RA preview."""
+    from optimization_engine import optimize_desirability
+    from reports.qbd_report import build_qbd_doe_report_payload
+
+    conn = get_connection(database.DB_PATH)
+    try:
+        payload = build_qbd_doe_report_payload(
+            conn=conn,
+            project_id=project_id,
+            product_id=product_id,
+            now_iso_fn=_now_iso,
+            compute_diagnostics_fn=compute_model_diagnostics,
+            optimize_desirability_fn=optimize_desirability,
+            row_to_run_fn=_row_to_run,
+        )
+        if payload is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return payload
+    finally:
+        conn.close()
+
+
+@router.get("/api/doe-studies/{study_id}/model-diagnostics")
+def get_study_model_diagnostics(study_id: int):
+    """Return full ANOVA and per-run diagnostics for every response in a DoE study."""
+    from app.core.config import get_settings
+
+    gate_enabled = get_settings().enable_model_validation_gate
+    conn = get_connection(database.DB_PATH)
+    try:
+        study = conn.execute("SELECT id FROM doe_studies WHERE id = ?", (study_id,)).fetchone()
+        if not study:
+            raise HTTPException(status_code=404, detail="DoE study not found")
+
+        factors = conn.execute("SELECT * FROM doe_factors WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()
+        responses = conn.execute("SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()
+        runs_raw = conn.execute("SELECT * FROM doe_runs WHERE study_id = ? ORDER BY run_order ASC", (study_id,)).fetchall()
+        model_row = conn.execute("SELECT * FROM doe_models WHERE study_id = ?", (study_id,)).fetchone()
+
+        factor_codes = [f["code"] for f in factors]
+        runs = [_row_to_run(r) for r in runs_raw]
+
+        main_eff = bool(model_row["main_effects"]) if model_row else True
+        two_fi = bool(model_row["two_factor_interactions"]) if model_row else True
+        quad = bool(model_row["quadratic_effects"]) if model_row else False
+
+        results = []
+        for resp in responses:
+            latest_ana = conn.execute(
+                "SELECT transformation, model_config FROM doe_analyses WHERE study_id = ? AND response_code = ? ORDER BY version DESC LIMIT 1",
+                (study_id, resp["code"]),
+            ).fetchone()
+            transformation = latest_ana["transformation"] if latest_ana else "None"
+            r_main = main_eff
+            r_2fi = two_fi
+            r_quad = quad
+            if latest_ana and latest_ana["model_config"]:
+                try:
+                    cfg = json.loads(latest_ana["model_config"])
+                    r_main = bool(cfg.get("main_effects", r_main))
+                    r_2fi = bool(cfg.get("two_factor_interactions", r_2fi))
+                    r_quad = bool(cfg.get("quadratic_effects", r_quad))
+                except (TypeError, ValueError):
+                    pass
+
+            diag = compute_model_diagnostics(
+                runs=runs,
+                factor_codes=factor_codes,
+                response_meta=dict(resp),
+                main_effects=r_main,
+                two_factor_interactions=r_2fi,
+                quadratic_effects=r_quad,
+                transformation=transformation,
+            )
+            diag["validation_gate_enabled"] = gate_enabled
+            results.append(diag)
+
+        return results
     finally:
         conn.close()

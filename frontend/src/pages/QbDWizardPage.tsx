@@ -64,11 +64,11 @@ export function QbDWizardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+      <div className="rounded-md border border-[var(--color-primary-border)] bg-[var(--color-primary-soft)] px-4 py-3 text-sm text-blue-900">
         <strong>Note:</strong> Suggested starting region - hypotheses to test, not proven optimum.
       </div>
 
-      <div className="rounded border border-slate-200 bg-white p-4 space-y-3">
+      <div className="rounded border border-[var(--border)] bg-[var(--surface-card)] p-4 space-y-3">
         <h2 className="text-base font-semibold">1. QTPP, CQA & Process Step</h2>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <input value={qtpp} onChange={(e) => setQtpp(e.target.value)} placeholder="QTPP Target" className="rounded border px-3 py-1.5 text-sm" />
@@ -93,18 +93,18 @@ export function QbDWizardPage() {
           className="w-full rounded border px-3 py-1.5 text-sm"
           rows={2}
         />
-        <button type="button" onClick={handleSuggest} disabled={loading} className="rounded bg-slate-900 px-4 py-2 text-sm text-white">
+        <button type="button" onClick={handleSuggest} disabled={loading} className="rounded bg-[var(--color-primary)] px-4 py-2 text-sm text-white">
           {loading ? 'Suggesting...' : 'Suggest factors'}
         </button>
         {error && <div className="text-sm text-red-600">{error}</div>}
       </div>
 
       {suggestions.length > 0 && (
-        <div className="rounded border border-slate-200 bg-white p-4 space-y-3">
+        <div className="rounded border border-[var(--border)] bg-[var(--surface-card)] p-4 space-y-3">
           <h2 className="text-base font-semibold">2. Review Candidate Factors</h2>
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b text-slate-500">
+              <tr className="border-b text-[var(--text-secondary)]">
                 <th className="py-2">Factor</th><th>Linked CQA</th><th>Range</th><th>Why</th><th>Confidence</th><th>Source</th><th>Decision</th>
               </tr>
             </thead>
@@ -121,8 +121,8 @@ export function QbDWizardPage() {
                     />
                   </td>
                   <td className="py-2 max-w-xs">{s.why}</td>
-                  <td className="py-2"><span className="rounded bg-slate-100 px-2 py-0.5">{s.confidence}</span></td>
-                  <td className="py-2"><span className="rounded bg-indigo-50 px-2 py-0.5 text-indigo-800">{s.source}</span></td>
+                  <td className="py-2"><span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5">{s.confidence}</span></td>
+                  <td className="py-2"><span className="rounded bg-[var(--color-primary-soft)] px-2 py-0.5 text-[var(--color-primary)]">{s.source}</span></td>
                   <td className="py-2 space-y-1">
                     <div className="flex gap-1">
                       <button type="button" onClick={() => updateRow(idx, { decision: 'accepted' })} className="rounded border px-2 py-0.5">Accept</button>
