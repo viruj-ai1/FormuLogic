@@ -1,3 +1,4 @@
+import { ModalShell } from './ui/Modal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -50,8 +51,14 @@ export const ExperimentMatrixTable: React.FC<ExperimentMatrixTableProps> = ({
   setShowCoded,
 }) => {
   const [search, setSearch] = useState('');
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [sortBy, setSortBy] = useState<'run_order' | 'standard_order'>('run_order');
   const [onlyCenterPoints, setOnlyCenterPoints] = useState(false);
+
+  const hasMultipleBlocks = useMemo(
+    () => new Set(runs.map((r) => r.block_id)).size > 1,
+    [runs]
+  );
 
   const filteredRuns = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -59,7 +66,23 @@ export const ExperimentMatrixTable: React.FC<ExperimentMatrixTableProps> = ({
       .filter((r) => {
         if (onlyCenterPoints && !r.is_center_point) return false;
         if (!q) return true;
-        return (
+      
+  const handleClearAll = () => {
+    setConfirmClearOpen(false);
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
+  return (
           r.run_identifier.toLowerCase().includes(q) ||
           r.block_id.toLowerCase().includes(q) ||
           (r.instructions || '').toLowerCase().includes(q) ||
@@ -102,6 +125,20 @@ export const ExperimentMatrixTable: React.FC<ExperimentMatrixTableProps> = ({
     toast.success('Experimental matrix exported (.xlsx)', {
       description: `${filteredRuns.length} runs exported.`,
     });
+  };
+
+  const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
   };
 
   return (
@@ -154,8 +191,9 @@ export const ExperimentMatrixTable: React.FC<ExperimentMatrixTableProps> = ({
               <th className="sticky left-[124px] z-30 bg-[var(--surface-canvas)] py-2.5 px-3 w-[84px] min-w-[84px] border-r border-[var(--border)] shadow-[3px_0_6px_-3px_rgba(15,23,42,0.08)]">
                 StdOrder
               </th>
-              <th className="py-2.5 px-3 whitespace-nowrap">Run Order</th>
-              <th className="py-2.5 px-3 whitespace-nowrap">Block</th>
+              {hasMultipleBlocks && (
+                <th className="py-2.5 px-3 whitespace-nowrap">Block</th>
+              )}
               {factors.map((f) => (
                 <th key={f.id} className="py-2.5 px-3 whitespace-nowrap">
                   <span>{f.code}</span>{' '}
@@ -172,7 +210,21 @@ export const ExperimentMatrixTable: React.FC<ExperimentMatrixTableProps> = ({
             {filteredRuns.map((r) => {
               const rowBg = 'bg-[var(--surface-card)]';
               const stickyBg = 'bg-[var(--surface-card)]';
-              return (
+              const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
+  return (
                 <tr
                   key={r.id}
                   className={`group ${rowBg} hover:bg-[var(--color-primary-soft)] transition-colors`}
@@ -189,16 +241,31 @@ export const ExperimentMatrixTable: React.FC<ExperimentMatrixTableProps> = ({
                   >
                     #{r.standard_order}
                   </td>
-                  <td className="py-2.5 px-3 font-medium text-[var(--text-secondary)]">{r.run_order}</td>
-                  <td className="py-2.5 px-3">
-                    <span className="inline-block px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--text-secondary)] font-medium">
-                      {r.block_id}
-                    </span>
-                  </td>
+                  {hasMultipleBlocks && (
+                    <td className="py-2.5 px-3">
+                      <span className="inline-block px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--text-secondary)] font-medium">
+                        {r.block_id}
+                      </span>
+                    </td>
+                  )}
                   {factors.map((f) => {
                     const codedVal = r.coded_values[f.code];
                     const displayVal = r.actual_values[f.code];
-                    return (
+                    const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
+  return (
                       <td key={f.id} className="py-2 px-3">
                         <span
                           className={`inline-flex items-center justify-center min-w-[54px] px-2 py-0.5 rounded-md border font-mono text-xs font-medium ${getCodedLevelBadgeClass(
@@ -256,6 +323,7 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
   const [draftObs, setDraftObs] = useState<Record<number, string>>({});
   const [cellErrors, setCellErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   const unsavedCount = Object.keys(draftResponses).length + Object.keys(draftObs).length;
@@ -265,13 +333,35 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
   }, [unsavedCount, onDirtyChange]);
 
   useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('doe:unsaved-changes', {
+        detail: { studyId: selectedStudy.id, count: unsavedCount, clearedAll: unsavedCount > 0 && Object.values(draftResponses).length > 0 && Object.values(draftResponses).every((v) => v.trim() === "") },
+      })
+    );
+  }, [selectedStudy.id, unsavedCount]);
+
+  useEffect(() => {
     if (unsavedCount === 0) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
+  return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [unsavedCount]);
 
   // Reset drafts when switching study
@@ -301,10 +391,25 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
 
   useEffect(() => {
     if (unsavedCount === 0 || saving) return;
+    if (Object.values(draftResponses).some((v) => v.trim() === "")) return;
     const timer = window.setTimeout(() => {
       void handleSaveValues();
     }, 1200);
-    return () => window.clearTimeout(timer);
+    const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
+  return () => window.clearTimeout(timer);
   }, [unsavedCount, saving, draftResponses, draftObs]);
 
   useEffect(() => {
@@ -314,7 +419,21 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
+  return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [unsavedCount]);
 
   const handleSaveValues = async () => {
@@ -377,6 +496,11 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
     }
   };
 
+  const hasMultipleBlocks = useMemo(
+    () => new Set(runs.map((r) => r.block_id)).size > 1,
+    [runs]
+  );
+
   const filteredRuns = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...runs]
@@ -416,6 +540,20 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
     });
   };
 
+  const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
   return (
     <div className="card-surface p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -429,6 +567,45 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmClearOpen(true)}
+            disabled={runs.length === 0}
+            className="btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-white text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-rose-600 disabled:opacity-50 cursor-pointer"
+          >
+            Clear All
+          </button>
+          <ModalShell
+            open={confirmClearOpen}
+            onClose={() => setConfirmClearOpen(false)}
+            labelledBy="clear-all-modal-title"
+            size="sm"
+          >
+            <div className="p-6 space-y-4">
+              <h3 id="clear-all-modal-title" className="text-base font-semibold text-[var(--text-primary)]">
+                Clear all entered values?
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Are you sure you want to clear all {runs.length * responses.length} entered values? This only clears the grid on screen until you press Save Values.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearOpen(false)}
+                  className="px-3.5 py-1.5 rounded-lg border border-[var(--border)] bg-white text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 cursor-pointer"
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
+          </ModalShell>
           <button
             type="button"
             onClick={handleExportExcel}
@@ -511,7 +688,21 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
               const stickyBg = isOutlier
                 ? 'bg-rose-50/60'
                 : 'bg-[var(--surface-card)]';
-              return (
+              const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
+  return (
                 <tr
                   key={r.id}
                   className={`group ${rowBg} hover:bg-[var(--color-primary-soft)] transition-colors`}
@@ -547,7 +738,21 @@ export const ExecutionDataTable: React.FC<ExecutionDataTableProps & {
                       : savedVal !== null && savedVal !== undefined
                       ? String(savedVal)
                       : '';
-                    return (
+                    const handleClearAll = () => {
+    const nextResp: Record<string, string> = {};
+    const nextObs: Record<number, string> = {};
+    for (const run of runs) {
+      for (const resp of responses) {
+        nextResp[`${run.id}:${resp.code}`] = '';
+      }
+      nextObs[run.id] = '';
+    }
+    setDraftResponses(nextResp);
+    setDraftObs(nextObs);
+    setCellErrors({});
+  };
+
+  return (
                       <td key={resp.id} className="py-2 px-3 align-top">
                         <div className="relative inline-flex items-center">
                           <input

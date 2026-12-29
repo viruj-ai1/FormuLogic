@@ -65,6 +65,15 @@ def _parse_spec_bounds(resp: Dict[str, Any]) -> Tuple[str, Optional[float], Opti
                     t_val = float(m.group(0))
                     return "Target", lo, hi, t_val
 
+    explicit_goal = (resp.get("goal") or "").strip().capitalize()
+    if explicit_goal in ("Maximize", "Minimize", "Target"):
+        f_lo = float(lo) if lo is not None else None
+        f_hi = float(hi) if hi is not None else None
+        f_tgt = float(tgt) if tgt is not None else None
+        if explicit_goal == "Target" and f_tgt is None and f_lo is not None and f_hi is not None:
+            f_tgt = (f_lo + f_hi) / 2.0
+        return explicit_goal, f_lo, f_hi, f_tgt
+
     if lo is not None and hi is not None:
         return "Range", float(lo), float(hi), float(tgt) if tgt is not None else (float(lo) + float(hi)) / 2.0
     if lo is not None:
@@ -132,8 +141,11 @@ def optimize_desirability(
     models_by_resp: Dict[str, Dict[str, float]],
     n_starts: int = 50,
     seed: int = 42,
+    constraints: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Multi-start L-BFGS-B numerical optimization of Derringer-Suich desirability."""
+    from scientific_engine.constraints import is_point_feasible
+
     k = len(factors)
     factor_codes = [f["code"] for f in factors]
     bounds = [(-1.0, 1.0)] * k
@@ -173,7 +185,10 @@ def optimize_desirability(
         return overall_d, smooth_d, preds, d_vals, violated
 
     def neg_objective(x: np.ndarray) -> float:
-        overall_d, smooth_d, _, _, _ = eval_point(x.tolist())
+        x_list = x.tolist()
+        if constraints and not is_point_feasible(x_list, factors, constraints):
+            return 1e6
+        overall_d, smooth_d, _, _, _ = eval_point(x_list)
         return -(overall_d if overall_d > 0.0 else smooth_d * 0.5)
 
     sampler = qmc.LatinHypercube(d=k, seed=seed)
@@ -211,9 +226,137 @@ def optimize_desirability(
     scored: List[Dict[str, Any]] = []
     seen_keys = set()
 
+    # Detect categorical / discrete factors with explicit levels
+    cat_indices: List[int] = []
+    cat_level_lists: List[List[Tuple[Any, float]]] = []
+    for idx, f in enumerate(factors):
+        ftype = str(f.get("factor_type") or "Continuous").strip().lower()
+        levels = f.get("levels_json") or f.get("levels") or []
+        if ftype in {"categorical", "discrete"} and isinstance(levels, list) and len(levels) > 0:
+            m = len(levels)
+            mapped = [
+                (lvl, 0.0 if m == 1 else round(-1.0 + 2.0 * i / (m - 1), 6))
+                for i, lvl in enumerate(levels)
+            ]
+            cat_indices.append(idx)
+            cat_level_lists.append(mapped)
+
+    if cat_indices:
+        import itertools
+
+        max_cat_combos = 50
+        all_combos = list(itertools.product(*cat_level_lists))
+        cat_warning: Optional[str] = None
+        if len(all_combos) > max_cat_combos:
+            cat_warning = (
+                f"Categorical combinations capped at {max_cat_combos} "
+                f"(out of {len(all_combos)} total)."
+            )
+            all_combos = all_combos[:max_cat_combos]
+
+        cont_indices = [i for i in range(k) if i not in cat_indices]
+        cont_bounds = [(-1.0, 1.0)] * len(cont_indices)
+        cat_ranking: List[Dict[str, Any]] = []
+
+        for combo in all_combos:
+            fixed_map = {cat_indices[j]: combo[j][1] for j in range(len(cat_indices))}
+            label_map = {factor_codes[cat_indices[j]]: combo[j][0] for j in range(len(cat_indices))}
+
+            def build_full(x_cont: np.ndarray) -> List[float]:
+                vec = [0.0] * k
+                for c_idx, c_val in fixed_map.items():
+                    vec[c_idx] = c_val
+                for pos, idx_c in enumerate(cont_indices):
+                    vec[idx_c] = float(x_cont[pos])
+                return vec
+
+            best_for_combo: Optional[Dict[str, Any]] = None
+            if cont_indices:
+                def neg_obj_cont(x_cont: np.ndarray) -> float:
+                    c_vec = build_full(x_cont)
+                    if constraints and not is_point_feasible(c_vec, factors, constraints):
+                        return 1e6
+                    overall_d, smooth_d, _, _, _ = eval_point(c_vec)
+                    return -(overall_d if overall_d > 0.0 else smooth_d * 0.5)
+
+                for x0 in starts[: max(10, min(len(starts), 25))]:
+                    x0_cont = np.array([x0[idx_c] for idx_c in cont_indices])
+                    res = minimize(neg_obj_cont, x0_cont, method="L-BFGS-B", bounds=cont_bounds)
+                    c_list = np.clip(build_full(res.x), -1.0, 1.0).tolist()
+                    if constraints and not is_point_feasible(c_list, factors, constraints):
+                        continue
+                    overall_d, _, preds, d_vals, violated = eval_point(c_list)
+                    if not preds:
+                        continue
+                    actual: Dict[str, Any] = {
+                        f["code"]: (
+                            label_map[f["code"]]
+                            if f["code"] in label_map
+                            else round(coded_to_actual(c_list[idx], f), 3)
+                        )
+                        for idx, f in enumerate(factors)
+                    }
+                    all_specs_met = len(violated) == 0
+                    cand = {
+                        "overall_desirability": round(overall_d, 4),
+                        "coded_settings": {factor_codes[i]: round(c_list[i], 3) for i in range(k)},
+                        "actual_settings": actual,
+                        "categorical_combination": label_map,
+                        "predicted_responses": preds,
+                        "individual_desirabilities": d_vals,
+                        "all_specs_met": all_specs_met,
+                        "violated_responses": violated,
+                        "infeasible_within_design_space": not all_specs_met,
+                        "seed": seed,
+                    }
+                    if best_for_combo is None or (
+                        cand["all_specs_met"],
+                        cand["overall_desirability"],
+                    ) > (
+                        best_for_combo["all_specs_met"],
+                        best_for_combo["overall_desirability"],
+                    ):
+                        best_for_combo = cand
+            else:
+                c_list = build_full(np.array([]))
+                if not constraints or is_point_feasible(c_list, factors, constraints):
+                    overall_d, _, preds, d_vals, violated = eval_point(c_list)
+                    if preds:
+                        actual = dict(label_map)
+                        all_specs_met = len(violated) == 0
+                        best_for_combo = {
+                            "overall_desirability": round(overall_d, 4),
+                            "coded_settings": {factor_codes[i]: round(c_list[i], 3) for i in range(k)},
+                            "actual_settings": actual,
+                            "categorical_combination": label_map,
+                            "predicted_responses": preds,
+                            "individual_desirabilities": d_vals,
+                            "all_specs_met": all_specs_met,
+                            "violated_responses": violated,
+                            "infeasible_within_design_space": not all_specs_met,
+                            "seed": seed,
+                        }
+
+            if best_for_combo is not None:
+                cat_ranking.append(best_for_combo)
+                scored.append(best_for_combo)
+
+        cat_ranking.sort(key=lambda x: (x["all_specs_met"], x["overall_desirability"]), reverse=True)
+        scored.sort(key=lambda x: (x["all_specs_met"], x["overall_desirability"]), reverse=True)
+        top_3 = scored[:3]
+        if top_3:
+            top_3[0]["categorical_ranking"] = cat_ranking
+            if cat_warning:
+                top_3[0]["categorical_warning"] = cat_warning
+            if not any(s["all_specs_met"] for s in top_3):
+                top_3[0]["infeasible_within_design_space"] = True
+        return top_3
+
     for x0 in starts:
         res = minimize(neg_objective, x0, method="L-BFGS-B", bounds=bounds)
         c_list = np.clip(res.x, -1.0, 1.0).tolist()
+        if constraints and not is_point_feasible(c_list, factors, constraints):
+            continue
         key = tuple(round(v, 2) for v in c_list)
         if key in seen_keys:
             continue

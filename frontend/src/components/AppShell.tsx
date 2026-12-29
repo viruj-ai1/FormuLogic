@@ -161,6 +161,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     };
   }, [isInsideProduct, productId, projectId, location.pathname, location.search]);
 
+  if (location.pathname === "/login") {
+    return <>{children}</>;
+  }
+
   return (
     <div className="relative z-[1] h-dvh overflow-hidden flex flex-col md:flex-row bg-transparent text-[var(--text)]">
       {/* Mobile Top Bar */}
@@ -382,6 +386,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>ICH Q8 · Q9 · Q11</span>
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.removeItem('auth_token');
+                  navigate('/login');
+                }}
+                className="ml-auto text-[11px] font-medium text-[var(--text-secondary)] hover:text-rose-600 cursor-pointer"
+              >
+                Logout
+              </button>
             </div>
           </div>
         )}

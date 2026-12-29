@@ -38,6 +38,14 @@ function getStudyStage(study: DoeStudy): { stageName: string; pct: number } {
   if (st.includes('analy')) {
     return { stageName: 'Statistical Analysis', pct: 80 };
   }
+  if (study.run_count && study.completed_runs != null && study.completed_runs > 0) {
+    const ratio = Math.min(1, study.completed_runs / study.run_count);
+    const pct = Math.round(45 + 30 * ratio);
+    return {
+      stageName: ratio >= 1 ? 'Lab Execution Complete' : `Lab Execution (${study.completed_runs}/${study.run_count})`,
+      pct,
+    };
+  }
   if (study.design_approval_status === 'Approved') {
     return { stageName: 'Lab Execution', pct: 62 };
   }

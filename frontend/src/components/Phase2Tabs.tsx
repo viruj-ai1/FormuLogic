@@ -255,6 +255,33 @@ export const QtppCqaPanel: React.FC<{ productId: number }> = ({ productId }) => 
               <Plus className="w-4 h-4" /> Add Target
             </button>
           </div>
+          {qtppForm.quality_attribute.toLowerCase().includes('solub') && (
+            <div className="md:col-span-12 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 flex flex-wrap items-center gap-2 text-xs text-sky-950">
+              <span className="font-semibold">USP Solubility Quick-Fill:</span>
+              {[
+                { label: 'Very soluble (≥ 1000 mg/mL)', criteria: 'Very soluble (≥ 1000)' },
+                { label: 'Freely soluble (100–1000 mg/mL)', criteria: 'Freely soluble (≥ 100)' },
+                { label: 'Soluble (33–100 mg/mL)', criteria: 'Soluble (≥ 33)' },
+                { label: 'Sparingly soluble (10–33 mg/mL)', criteria: 'Sparingly soluble (≥ 10)' },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() =>
+                    setQtppForm((prev) => ({
+                      ...prev,
+                      target_criteria: preset.criteria,
+                      unit: prev.unit || 'mg/mL',
+                      source_reference: prev.source_reference || 'USP / Ph. Eur.',
+                    }))
+                  }
+                  className="px-2 py-0.5 rounded-md border border-sky-300 bg-white text-sky-900 hover:bg-sky-100 font-medium cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          )}
         </form>
         )}
 
@@ -822,10 +849,18 @@ export const CmaCppPanel: React.FC<{ unitOps: UnitOperation[] }> = ({ unitOps })
       {(paramEditMode || params.length === 0) && (
         <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-6 bg-[var(--surface-canvas)] p-4 rounded-xl border border-[var(--border)]">
           <div className="md:col-span-5">
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Parameter Name *</label>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              {form.category === 'CMA' ? 'Material Attribute Name *' : 'Parameter Name *'}
+            </label>
             <input
               required
-              placeholder="e.g., Reaction Temperature"
+              placeholder={
+                form.category === 'CMA'
+                  ? 'e.g., L-Serine Purity, Enzyme Activity'
+                  : form.category === 'Fixed Control Parameter' || form.category === 'Non-CPP'
+                    ? 'e.g., Inert Atmosphere (N₂ Purge)'
+                    : 'e.g., Reaction Temperature'
+              }
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
@@ -841,15 +876,22 @@ export const CmaCppPanel: React.FC<{ unitOps: UnitOperation[] }> = ({ unitOps })
               <option>CMA</option>
               <option>Potential CPP</option>
               <option>CPP</option>
+              <option>Fixed Control Parameter</option>
               <option>Non-CPP</option>
               <option>Equipment Parameter</option>
               <option>Other Process Variable</option>
             </select>
           </div>
           <div className="md:col-span-4">
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Unit & Range</label>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Unit &amp; Range / Spec</label>
             <input
-              placeholder="e.g., 60 - 80 °C"
+              placeholder={
+                form.category === 'CMA'
+                  ? 'e.g., ≥ 99.0 % w/w, 500 U/mg'
+                  : form.category === 'Fixed Control Parameter' || form.category === 'Non-CPP'
+                    ? 'e.g., N₂ blanket (< 0.5% O₂)'
+                    : 'e.g., 60 - 80 °C'
+              }
               value={form.operating_range}
               onChange={(e) => setForm({ ...form, operating_range: e.target.value })}
               className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
@@ -858,7 +900,13 @@ export const CmaCppPanel: React.FC<{ unitOps: UnitOperation[] }> = ({ unitOps })
           <div className="md:col-span-10">
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Scientific Rationale</label>
             <input
-              placeholder="How this parameter impacts process performance or CQAs"
+              placeholder={
+                form.category === 'CMA'
+                  ? 'How this input material attribute impacts CQAs or process performance'
+                  : form.category === 'Fixed Control Parameter' || form.category === 'Non-CPP'
+                    ? 'Why this condition is held constant / controlled (e.g., prevents oxidation)'
+                    : 'How this process parameter impacts process performance or CQAs'
+              }
               value={form.scientific_rationale}
               onChange={(e) => setForm({ ...form, scientific_rationale: e.target.value })}
               className="w-full rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm bg-[var(--surface-card)]"
@@ -872,6 +920,50 @@ export const CmaCppPanel: React.FC<{ unitOps: UnitOperation[] }> = ({ unitOps })
               <Plus className="w-4 h-4" /> Add Parameter
             </button>
           </div>
+          {form.category === 'CMA' && (
+            <div className="md:col-span-12 flex items-center gap-2 text-xs text-amber-900 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2">
+              <input
+                id="zero-tolerance-cma"
+                type="checkbox"
+                checked={form.scientific_rationale.startsWith('[ZERO-TOLERANCE CMA]')}
+                onChange={(e) => {
+                  const prefix = '[ZERO-TOLERANCE CMA · Severity 5 in FMEA] ';
+                  setForm((prev) => ({
+                    ...prev,
+                    scientific_rationale: e.target.checked
+                      ? prev.scientific_rationale.startsWith('[ZERO-TOLERANCE CMA')
+                        ? prev.scientific_rationale
+                        : `${prefix}${prev.scientific_rationale}`
+                      : prev.scientific_rationale.replace(/^\[ZERO-TOLERANCE CMA[^\]]*\]\s*/, ''),
+                  }));
+                }}
+                className="rounded border-amber-400"
+              />
+              <label htmlFor="zero-tolerance-cma" className="cursor-pointer font-medium">
+                Zero-tolerance CMA (locked as fixed control — rate Severity 5 in FMEA)
+              </label>
+            </div>
+          )}
+          {form.category === 'CMA' && (
+            <div className="md:col-span-12 flex flex-wrap items-center justify-between gap-2 text-[11px] text-sky-900 bg-sky-50/70 border border-sky-200 rounded-lg px-3 py-1.5">
+              <span>
+                <strong>Enzyme / Cofactor Lot?</strong> Record activity in <code>U/mg</code> in Unit &amp; Range. If multiple lots are used across DoE runs, add a <strong>Block</strong> factor (e.g., Enzyme Lot) in DoE setup to absorb lot-to-lot variation.
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    name: prev.name || 'Enzyme / Cofactor Lot Activity',
+                    operating_range: prev.operating_range || '500 U/mg (Lot 1 vs Lot 2)',
+                  }))
+                }
+                className="px-2 py-0.5 rounded border border-sky-300 bg-white hover:bg-sky-100 font-medium cursor-pointer"
+              >
+                Use Enzyme Lot Preset
+              </button>
+            </div>
+          )}
         </form>
       )}
 

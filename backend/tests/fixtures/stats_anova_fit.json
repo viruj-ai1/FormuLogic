@@ -32,6 +32,7 @@
     "r2": 0.9994,
     "adj_r2": 0.9988,
     "pred_r2": 0.9978,
+    "adequate_precision": 99.879,
     "rmse": 0.1752,
     "shapiro_p": 0.2085,
     "durbin_watson": 2.794,

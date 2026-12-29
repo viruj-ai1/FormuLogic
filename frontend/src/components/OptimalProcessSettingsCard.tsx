@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Sparkles, Target } from 'lucide-react';
 import type { DoeFactor, DoeResponse } from '../api/client';
 import {
@@ -61,21 +61,22 @@ export const OptimalProcessSettingsCard: React.FC<{
     factors.length > 0 &&
     responses.length > 0;
 
+  const [unsavedCount, setUnsavedCount] = useState(0);
+  const [clearedAll, setClearedAll] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ count?: number; clearedAll?: boolean }>).detail;
+      setUnsavedCount(detail?.count ?? 0);
+      setClearedAll(Boolean(detail?.clearedAll));
+    };
+    window.addEventListener('doe:unsaved-changes', handler);
+    return () => window.removeEventListener('doe:unsaved-changes', handler);
+  }, []);
+
   const best = solutions.length > 0 ? solutions[0] : null;
   const activeActualSettings: Record<string, number> = best?.actual_settings ?? {};
   const activePredictedResponses: Record<string, number> = best?.predicted_responses ?? {};
-
-  const getSpecStatus = (
-    r: DoeResponse,
-    val: number
-  ): 'In Specification' | 'Out of Specification' | 'No limits set' => {
-    const hasLower = r.lower_spec != null;
-    const hasUpper = r.upper_spec != null;
-    if (!hasLower && !hasUpper) return 'No limits set';
-    if (hasLower && val < r.lower_spec!) return 'Out of Specification';
-    if (hasUpper && val > r.upper_spec!) return 'Out of Specification';
-    return 'In Specification';
-  };
 
   return (
     <div className="bg-[var(--surface-card)] rounded-xl border border-[var(--border)] p-6 space-y-5">
@@ -99,6 +100,12 @@ export const OptimalProcessSettingsCard: React.FC<{
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             Recommended factor settings from Derringer–Suich multi-response desirability optimization.
           </p>
+          {unsavedCount > 0 && (
+            <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              You have unsaved changes in Step 12 ({unsavedCount} cells). Results use the last saved values.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -149,7 +156,11 @@ export const OptimalProcessSettingsCard: React.FC<{
         </div>
       )}
 
-      {!best ? (
+      {clearedAll ? (
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-canvas)] p-6 text-center text-xs text-[var(--text-secondary)]">
+          No values entered in Step 12 — enter and save response values to compute optimal settings.
+        </div>
+      ) : !best ? (
         prerequisitesMet ? (
           <p className="text-xs text-[var(--text-secondary)] py-2">
             Click <strong>Find Optimal Settings</strong> to compute model-predicted optimal operating conditions.
@@ -200,16 +211,12 @@ export const OptimalProcessSettingsCard: React.FC<{
                   <th className="py-2 px-3.5">Response</th>
                   <th className="py-2 px-3.5 text-right">Predicted Value</th>
                   <th className="py-2 px-3.5 text-right">Unit</th>
-                  <th className="py-2 px-3.5 text-right">Specification Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {responses.map((r) => {
                   const rawPred = activePredictedResponses[r.code];
                   const numPred = rawPred != null ? Number(rawPred) : null;
-                  const status =
-                    numPred != null ? getSpecStatus(r, numPred) : 'In Specification';
-                  const ok = status === 'In Specification';
                   return (
                     <tr key={r.id}>
                       <td className="py-2.5 px-3.5 font-medium text-[var(--text-secondary)]">{r.name}</td>
@@ -218,17 +225,6 @@ export const OptimalProcessSettingsCard: React.FC<{
                       </td>
                       <td className="py-2.5 px-3.5 text-right text-[var(--text-secondary)]">
                         {r.unit || '—'}
-                      </td>
-                      <td className="py-2.5 px-3.5 text-right">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                            ok
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-rose-50 text-rose-700 border-rose-200'
-                          }`}
-                        >
-                          {status}
-                        </span>
                       </td>
                     </tr>
                   );

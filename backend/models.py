@@ -50,6 +50,7 @@ class ProjectUpdate(BaseModel):
     scale: Optional[str] = None
     owner: Optional[str] = None
     version: Optional[str] = None
+    process_flow_approved: Optional[bool] = None
 
 
 class ProjectOut(BaseModel):

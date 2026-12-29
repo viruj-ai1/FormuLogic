@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { api, type Product, type ProductDeleteSummary } from '../api/client';
 import { CardGridSkeleton, EmptyState, ErrorBanner } from '../components/ui';
 import { ModalFooter, ModalHeader, ModalShell } from '../components/ui/Modal';
+import { useNavigate } from 'react-router-dom';
 import { GuideButton } from '../guides/GuideButton';
 
 interface ProductsPageProps {
@@ -11,6 +12,7 @@ interface ProductsPageProps {
 }
 
 export const ProductsPage: React.FC<ProductsPageProps> = ({ onSelectProduct }) => {
+  const navigate = useNavigate();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +160,16 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ onSelectProduct }) =
           >
             <Plus className="w-4 h-4" />
             New Product
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.removeItem('auth_token');
+              navigate('/login');
+            }}
+            className="inline-flex items-center px-3.5 py-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface-card)] text-sm font-medium text-[var(--text-secondary)] hover:text-rose-600 hover:border-rose-300 transition-colors cursor-pointer"
+          >
+            Logout
           </button>
         </div>
       </div>

@@ -40,6 +40,43 @@ from app.schemas import (
 
 router = APIRouter()
 
+
+@router.get("/api/doe/templates")
+def list_doe_templates():
+    """Return available DoE study creation templates."""
+    from scientific_engine.biocatalysis import BIOCATALYSIS_TEMPLATE
+
+    return [
+        {
+            "id": "generic",
+            "name": "Generic",
+            "description": "Start with a blank DoE study and add custom factors and responses.",
+            "factors": [],
+            "responses": [],
+        },
+        BIOCATALYSIS_TEMPLATE,
+    ]
+
+
+@router.post("/api/doe/biocatalysis-metrics")
+def calculate_biocatalysis_metrics(payload: dict):
+    """Auto-calculate STY, TTN, PMI, and E-factor from raw experimental inputs."""
+    from scientific_engine.biocatalysis import compute_biocatalysis_metrics
+
+    try:
+        return compute_biocatalysis_metrics(
+            product_mass_g=payload.get("product_mass_g"),
+            volume_l=payload.get("volume_l"),
+            time_h=payload.get("time_h"),
+            product_moles=payload.get("product_moles"),
+            enzyme_moles=payload.get("enzyme_moles"),
+            total_input_mass_kg=payload.get("total_input_mass_kg"),
+            product_mass_kg=payload.get("product_mass_kg"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/api/projects/{project_id}/doe-studies", response_model=List[DoeStudyOut])
 def list_doe_studies(project_id: int):
     conn = get_connection(database.DB_PATH)
@@ -268,7 +305,37 @@ def optimize_study(study_id: int):
     try:
         factors = [dict(r) for r in conn.execute("SELECT * FROM doe_factors WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
         responses = [dict(r) for r in conn.execute("SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
-        models = _get_latest_models(conn, study_id)
+        factor_codes = [f["code"] for f in factors]
+        runs_raw = conn.execute("SELECT * FROM doe_runs WHERE study_id = ? ORDER BY run_order ASC", (study_id,)).fetchall()
+        runs = []
+        for r in runs_raw:
+            d = dict(r)
+            d["coded_values"] = json.loads(d.get("coded_values") or "{}")
+            d["response_values"] = json.loads(d.get("response_values") or "{}")
+            runs.append(d)
+        m_cfg = conn.execute("SELECT * FROM doe_models WHERE study_id = ? ORDER BY id DESC LIMIT 1", (study_id,)).fetchone()
+        main_eff = bool(m_cfg["main_effects"]) if m_cfg else True
+        two_fi = bool(m_cfg["two_factor_interactions"]) if m_cfg else True
+        quad_eff = bool(m_cfg["quadratic_effects"]) if m_cfg else False
+
+        models: dict[str, dict[str, float]] = {}
+        if runs and factor_codes:
+            for resp in responses:
+                rc = resp["code"]
+                try:
+                    analysis = run_statistical_analysis(
+                        runs=runs,
+                        factor_codes=factor_codes,
+                        response_code=rc,
+                        main_effects=main_eff,
+                        two_factor_interactions=two_fi,
+                        quadratic_effects=quad_eff,
+                    )
+                    models[rc] = {c["term"]: c["estimate"] for c in analysis.get("coefficients", [])}
+                except Exception:
+                    pass
+        if not models:
+            models = _get_latest_models(conn, study_id)
         if not models:
             raise HTTPException(status_code=400, detail="Fit at least one statistical model in Phase 6 first")
         return optimize_desirability(factors, responses, models)
@@ -916,7 +983,37 @@ def optimize_study(study_id: int):
     try:
         factors = [dict(r) for r in conn.execute("SELECT * FROM doe_factors WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
         responses = [dict(r) for r in conn.execute("SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
-        models = _get_latest_models(conn, study_id)
+        factor_codes = [f["code"] for f in factors]
+        runs_raw = conn.execute("SELECT * FROM doe_runs WHERE study_id = ? ORDER BY run_order ASC", (study_id,)).fetchall()
+        runs = []
+        for r in runs_raw:
+            d = dict(r)
+            d["coded_values"] = json.loads(d.get("coded_values") or "{}")
+            d["response_values"] = json.loads(d.get("response_values") or "{}")
+            runs.append(d)
+        m_cfg = conn.execute("SELECT * FROM doe_models WHERE study_id = ? ORDER BY id DESC LIMIT 1", (study_id,)).fetchone()
+        main_eff = bool(m_cfg["main_effects"]) if m_cfg else True
+        two_fi = bool(m_cfg["two_factor_interactions"]) if m_cfg else True
+        quad_eff = bool(m_cfg["quadratic_effects"]) if m_cfg else False
+
+        models: dict[str, dict[str, float]] = {}
+        if runs and factor_codes:
+            for resp in responses:
+                rc = resp["code"]
+                try:
+                    analysis = run_statistical_analysis(
+                        runs=runs,
+                        factor_codes=factor_codes,
+                        response_code=rc,
+                        main_effects=main_eff,
+                        two_factor_interactions=two_fi,
+                        quadratic_effects=quad_eff,
+                    )
+                    models[rc] = {c["term"]: c["estimate"] for c in analysis.get("coefficients", [])}
+                except Exception:
+                    pass
+        if not models:
+            models = _get_latest_models(conn, study_id)
         if not models:
             raise HTTPException(status_code=400, detail="Fit at least one statistical model in Phase 6 first")
         return optimize_desirability(factors, responses, models)
@@ -1729,7 +1826,37 @@ def optimize_study(study_id: int):
     try:
         factors = [dict(r) for r in conn.execute("SELECT * FROM doe_factors WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
         responses = [dict(r) for r in conn.execute("SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
-        models = _get_latest_models(conn, study_id)
+        factor_codes = [f["code"] for f in factors]
+        runs_raw = conn.execute("SELECT * FROM doe_runs WHERE study_id = ? ORDER BY run_order ASC", (study_id,)).fetchall()
+        runs = []
+        for r in runs_raw:
+            d = dict(r)
+            d["coded_values"] = json.loads(d.get("coded_values") or "{}")
+            d["response_values"] = json.loads(d.get("response_values") or "{}")
+            runs.append(d)
+        m_cfg = conn.execute("SELECT * FROM doe_models WHERE study_id = ? ORDER BY id DESC LIMIT 1", (study_id,)).fetchone()
+        main_eff = bool(m_cfg["main_effects"]) if m_cfg else True
+        two_fi = bool(m_cfg["two_factor_interactions"]) if m_cfg else True
+        quad_eff = bool(m_cfg["quadratic_effects"]) if m_cfg else False
+
+        models: dict[str, dict[str, float]] = {}
+        if runs and factor_codes:
+            for resp in responses:
+                rc = resp["code"]
+                try:
+                    analysis = run_statistical_analysis(
+                        runs=runs,
+                        factor_codes=factor_codes,
+                        response_code=rc,
+                        main_effects=main_eff,
+                        two_factor_interactions=two_fi,
+                        quadratic_effects=quad_eff,
+                    )
+                    models[rc] = {c["term"]: c["estimate"] for c in analysis.get("coefficients", [])}
+                except Exception:
+                    pass
+        if not models:
+            models = _get_latest_models(conn, study_id)
         if not models:
             raise HTTPException(status_code=400, detail="Fit at least one statistical model in Phase 6 first")
         return optimize_desirability(factors, responses, models)
@@ -2377,7 +2504,37 @@ def optimize_study(study_id: int):
     try:
         factors = [dict(r) for r in conn.execute("SELECT * FROM doe_factors WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
         responses = [dict(r) for r in conn.execute("SELECT * FROM doe_responses WHERE study_id = ? ORDER BY id ASC", (study_id,)).fetchall()]
-        models = _get_latest_models(conn, study_id)
+        factor_codes = [f["code"] for f in factors]
+        runs_raw = conn.execute("SELECT * FROM doe_runs WHERE study_id = ? ORDER BY run_order ASC", (study_id,)).fetchall()
+        runs = []
+        for r in runs_raw:
+            d = dict(r)
+            d["coded_values"] = json.loads(d.get("coded_values") or "{}")
+            d["response_values"] = json.loads(d.get("response_values") or "{}")
+            runs.append(d)
+        m_cfg = conn.execute("SELECT * FROM doe_models WHERE study_id = ? ORDER BY id DESC LIMIT 1", (study_id,)).fetchone()
+        main_eff = bool(m_cfg["main_effects"]) if m_cfg else True
+        two_fi = bool(m_cfg["two_factor_interactions"]) if m_cfg else True
+        quad_eff = bool(m_cfg["quadratic_effects"]) if m_cfg else False
+
+        models: dict[str, dict[str, float]] = {}
+        if runs and factor_codes:
+            for resp in responses:
+                rc = resp["code"]
+                try:
+                    analysis = run_statistical_analysis(
+                        runs=runs,
+                        factor_codes=factor_codes,
+                        response_code=rc,
+                        main_effects=main_eff,
+                        two_factor_interactions=two_fi,
+                        quadratic_effects=quad_eff,
+                    )
+                    models[rc] = {c["term"]: c["estimate"] for c in analysis.get("coefficients", [])}
+                except Exception:
+                    pass
+        if not models:
+            models = _get_latest_models(conn, study_id)
         if not models:
             raise HTTPException(status_code=400, detail="Fit at least one statistical model in Phase 6 first")
         return optimize_desirability(factors, responses, models)

@@ -55,9 +55,10 @@
     "estimable": true,
     "d_efficiency": 61.75,
     "max_effect_correlation": 0.333,
+    "max_vif": 1.095,
     "avg_prediction_variance": 0.545,
     "max_prediction_variance": 0.625,
-    "aliasing_summary": "Moderate correlation between effects",
-    "power_summary": "High (>85%)"
+    "aliasing_summary": "low collinearity (max VIF = 1.09 < 5)",
+    "power_summary": "power to detect delta = 1 sigma at alpha 0.05 = 19.8%"
   }
 }

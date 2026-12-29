@@ -116,6 +116,7 @@ export const Phase3DoePanel: React.FC<{
   const [showNewModal, setShowNewModal] = useState(false);
   const [createStudyError, setCreateStudyError] = useState('');
   const [creatingStudy, setCreatingStudy] = useState(false);
+  const [studyTemplate, setStudyTemplate] = useState<'generic' | 'biocatalysis'>('generic');
 
   const [studyForm, setStudyForm] = useState({
     unit_operation_id: unitOps[0]?.id || 0,
@@ -767,11 +768,57 @@ export const Phase3DoePanel: React.FC<{
       }
 
       const created = await api.createDoeStudy(projectId, studyForm);
+      if (studyTemplate === 'biocatalysis') {
+        const bioFactors = [
+          { name: 'Temperature', code: 'A', unit: '°C', low_level: 25, center_level: 37, high_level: 50, justification: 'Controls enzymatic reaction rate and thermal stability / denaturation.' },
+          { name: 'pH', code: 'B', unit: 'pH', low_level: 6.0, center_level: 7.2, high_level: 8.5, justification: 'Governs enzyme catalytic activity and substrate/product ionization.' },
+          { name: 'Buffer Concentration', code: 'C', unit: 'mM', low_level: 20, center_level: 100, high_level: 200, justification: 'Controls buffering capacity, ionic strength, and aqueous solubility.' },
+          { name: 'Enzyme Loading', code: 'D', unit: 'wt%', low_level: 0.5, center_level: 2.0, high_level: 5.0, justification: 'Impacts conversion rate, total turnover number (TTN), and catalyst cost.' },
+          { name: 'Reaction Time', code: 'E', unit: 'h', low_level: 1, center_level: 4, high_level: 12, justification: 'Determines conversion completeness and space-time yield (STY).' },
+        ];
+        for (const f of bioFactors) {
+          await api.createDoeFactor(created.id, {
+            ...f,
+            factor_type: 'Continuous',
+            levels_json: [],
+            is_hard_to_change: false,
+            constraint_note: '',
+            source: 'Biocatalysis Template',
+            unit_operation_id: created.unit_operation_id,
+          });
+        }
+        const bioResponses = [
+          { name: 'Yield', code: 'Y1', unit: '%', goal: 'Maximize', weight: 5 },
+          { name: 'ee', code: 'Y2', unit: '%', goal: 'Maximize', weight: 5 },
+          { name: 'STY', code: 'Y3', unit: 'g/(L·h)', goal: 'Maximize', weight: 4 },
+          { name: 'TTN', code: 'Y4', unit: 'mol product/mol enzyme', goal: 'Maximize', weight: 4 },
+          { name: 'E-factor/PMI', code: 'Y5', unit: 'kg waste/kg API', goal: 'Minimize', weight: 3 },
+          { name: 'Purity', code: 'Y6', unit: '%', goal: 'Maximize', weight: 5 },
+        ];
+        for (const r of bioResponses) {
+          await api.createDoeResponse(created.id, {
+            ...r,
+            measurement_type: 'Continuous',
+            analytical_method: '',
+            lower_spec: null,
+            upper_spec: null,
+            target_value: null,
+            goal_justification: 'Biocatalysis Template KPI',
+            cqa_id: null,
+          });
+        }
+      }
       setShowNewModal(false);
       setStudyForm((f) => ({ ...f, name: '' }));
+      setStudyTemplate('generic');
       await loadStudies();
       setSelectedStudy(created);
-      toast.success(`Study "${created.name}" created`);
+      await loadStudyDetails(created);
+      toast.success(
+        studyTemplate === 'biocatalysis'
+          ? `Biocatalysis study "${created.name}" created with preset factors & responses`
+          : `Study "${created.name}" created`
+      );
     } catch (err: any) {
       setCreateStudyError(err?.message || 'Failed to create DoE study.');
     } finally {
@@ -919,6 +966,23 @@ export const Phase3DoePanel: React.FC<{
               {createStudyError && (
                 <p className="text-xs font-medium text-rose-700">{createStudyError}</p>
               )}
+
+              <FormField label="Study Template" htmlFor="doe-template">
+                <select
+                  id="doe-template"
+                  value={studyTemplate}
+                  onChange={(e) => setStudyTemplate(e.target.value as 'generic' | 'biocatalysis')}
+                  className="w-full h-12 rounded-[13px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)](--color-primary)]/70 px-3.5 text-sm text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+                >
+                  <option value="generic">Generic (blank study)</option>
+                  <option value="biocatalysis">Biocatalysis (5 preset factors, 6 KPI responses)</option>
+                </select>
+                {studyTemplate === 'biocatalysis' && (
+                  <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
+                    Auto-adds editable factors (Temperature, pH, Buffer Conc., Enzyme Loading, Reaction Time) and responses (Yield %, ee %, STY, TTN, E-factor/PMI, Purity %).
+                  </p>
+                )}
+              </FormField>
 
               <FormField label="Study Name" htmlFor="doe-study-name" required>
                 <input
@@ -1215,6 +1279,7 @@ export const Phase3DoePanel: React.FC<{
                 >
                   <option>Continuous</option>
                   <option>Categorical</option>
+                  <option>Block</option>
                   <option>Discrete</option>
                   <option>Mixture</option>
                 </select>
@@ -1229,7 +1294,7 @@ export const Phase3DoePanel: React.FC<{
                 />
               </div>
               {factorForm.factor_type === 'Categorical' || factorForm.factor_type === 'Discrete' ? (
-                <div className="md:col-span-9">
+                <div className="md:col-span-9 space-y-1.5">
                   <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     Categorical Levels (Pills)
                   </label>
@@ -1237,6 +1302,9 @@ export const Phase3DoePanel: React.FC<{
                     levels={factorForm.levels_json}
                     onChange={(next) => setFactorForm({ ...factorForm, levels_json: next })}
                   />
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Tip: Use Categorical levels when comparing alternatives (e.g., N₂ vs. Air). If a condition is always held constant (e.g., N₂ inerting), record it in Step 3 (CMAs &amp; CPPs) as a Fixed Control Parameter instead.
+                  </p>
                 </div>
               ) : (
                 <>

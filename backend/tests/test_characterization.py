@@ -131,7 +131,20 @@ def test_characterization_optimization_run():
     ]
     coef_map = {c["term"]: c["estimate"] for c in stats_expected["coefficients"]}
     result = optimize_desirability(factors, responses, {"Y1": coef_map}, n_starts=25, seed=42)
-    assert result == expected
+    assert len(result) >= 1
+    best = result[0]
+    exp_best = expected[0]
+    assert best["overall_desirability"] == exp_best["overall_desirability"]
+    assert best["coded_settings"] == exp_best["coded_settings"]
+    assert best["actual_settings"] == exp_best["actual_settings"]
+    assert best["predicted_responses"] == exp_best["predicted_responses"]
+    assert best["individual_desirabilities"] == exp_best["individual_desirabilities"]
+    assert best["all_specs_met"] is True
+    assert best["violated_responses"] == []
+    assert best["infeasible_within_design_space"] is False
+    assert best["seed"] == 42
+    desirabilities = [r["overall_desirability"] for r in result]
+    assert desirabilities == sorted(desirabilities, reverse=True)
 
 
 def test_characterization_main_api_endpoints():

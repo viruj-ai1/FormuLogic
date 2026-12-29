@@ -139,13 +139,14 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
     const out: Record<string, { val: number; ci: number }> = {};
     activeResponses.forEach((resp) => {
       const mod = modelMap.get(resp.code);
-      if (mod) {
+      const ci = mod ? 1.96 * (mod.rmse || 0) : 0;
+      if (backendPredictions[resp.code] !== undefined) {
+        out[resp.code] = { val: backendPredictions[resp.code], ci };
+      } else if (mod) {
         out[resp.code] = {
           val: evaluatePolynomial(mod.coefficients, coded),
-          ci: 1.96 * (mod.rmse || 0),
+          ci,
         };
-      } else if (backendPredictions[resp.code] !== undefined) {
-        out[resp.code] = { val: backendPredictions[resp.code], ci: 0 };
       }
     });
     return out;
@@ -260,22 +261,59 @@ export const PredictionProfilerGrid: React.FC<PredictionProfilerGridProps> = ({
                           </span>
                         )}
                       </div>
-                      <input
-                        type="range"
-                        min={minVal}
-                        max={maxVal}
-                        step={stepVal}
-                        aria-label={`${f.name} actual range slider`}
-                        value={actualVal}
-                        onChange={(e) => {
-                          const raw = Number(e.target.value);
-                          const nextCoded = hasBounds
-                            ? actualToCoded(f, raw)
-                            : Math.max(-1, Math.min(1, raw));
-                          onChangeCoded({ ...coded, [f.code]: Number(nextCoded.toFixed(4)) });
-                        }}
-                        className="w-full min-h-[28px] sm:min-h-0 accent-[var(--color-primary)] cursor-pointer"
-                      />
+                      {(f.factor_type === 'Categorical' || f.factor_type === 'Discrete') &&
+                      Array.isArray(f.levels_json) &&
+                      f.levels_json.length > 0 ? (
+                        <select
+                          aria-label={`${f.name} categorical selector`}
+                          value={(() => {
+                            const m = f.levels_json.length;
+                            if (m === 1) return f.levels_json[0];
+                            const cur = coded[f.code] ?? 0;
+                            let bestIdx = 0;
+                            let bestDist = Infinity;
+                            for (let i = 0; i < m; i++) {
+                              const target = -1 + (2 * i) / (m - 1);
+                              const d = Math.abs(cur - target);
+                              if (d < bestDist) {
+                                bestDist = d;
+                                bestIdx = i;
+                              }
+                            }
+                            return f.levels_json[bestIdx];
+                          })()}
+                          onChange={(e) => {
+                            const m = f.levels_json.length;
+                            const idx = f.levels_json.indexOf(e.target.value);
+                            const nextCoded = m <= 1 ? 0 : -1 + (2 * Math.max(0, idx)) / (m - 1);
+                            onChangeCoded({ ...coded, [f.code]: Number(nextCoded.toFixed(4)) });
+                          }}
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-card)] px-2 py-1.5 text-xs font-semibold text-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] cursor-pointer"
+                        >
+                          {f.levels_json.map((lvl: string) => (
+                            <option key={lvl} value={lvl}>
+                              {lvl}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="range"
+                          min={minVal}
+                          max={maxVal}
+                          step={stepVal}
+                          aria-label={`${f.name} actual range slider`}
+                          value={actualVal}
+                          onChange={(e) => {
+                            const raw = Number(e.target.value);
+                            const nextCoded = hasBounds
+                              ? actualToCoded(f, raw)
+                              : Math.max(-1, Math.min(1, raw));
+                            onChangeCoded({ ...coded, [f.code]: Number(nextCoded.toFixed(4)) });
+                          }}
+                          className="w-full min-h-[28px] sm:min-h-0 accent-[var(--color-primary)] cursor-pointer"
+                        />
+                      )}
                       <div className="flex items-center justify-between text-[10px] font-medium text-[var(--text-secondary)] tabular-nums">
                         <span>
                           Min: {minVal}

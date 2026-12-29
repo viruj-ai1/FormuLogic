@@ -35,9 +35,10 @@
     "estimable": true,
     "d_efficiency": 73.78,
     "max_effect_correlation": 0.0,
+    "max_vif": 1.0,
     "avg_prediction_variance": 0.667,
     "max_prediction_variance": 0.917,
-    "aliasing_summary": "Minimal / Orthogonal",
-    "power_summary": "Low (increase runs)"
+    "aliasing_summary": "low collinearity (max VIF = 1.00 < 5)",
+    "power_summary": "power to detect delta = 1 sigma at alpha 0.05 = 11.7%"
   }
 }

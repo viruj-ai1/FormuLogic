@@ -1,4 +1,5 @@
 import { FactorResponseAnalysisPage } from './pages/FactorResponseAnalysisPage';
+import { LoginPage } from './pages/LoginPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useActiveProduct } from './hooks/useActiveProduct';
 
@@ -348,6 +349,14 @@ function WorkspaceView({ initialTab, autoLoadProject = false }: { initialTab?: F
   );
 }
 
+function RequireAuth({ children }: { children: React.ReactNode }) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
+  return <>{children}</>;
+}
+
 export function App() {
   const [wakingUp, setWakingUp] = useState<boolean>(false);
 
@@ -375,15 +384,16 @@ export function App() {
       <AppShell>
         <ErrorBoundary>
           <Routes>
-            <Route path="/studies/:studyId/factor-response-analysis" element={<FactorResponseAnalysisPage />} />
-            <Route path="/analysis" element={<FactorResponseAnalysisPage />} />
-            <Route path="/" element={<WorkspaceView />} />
-            <Route path="/process-flow" element={<RequireProduct><WorkspaceView initialTab="flow" autoLoadProject /></RequireProduct>} />
-            <Route path="/qtpp-cqas" element={<RequireProduct><WorkspaceView initialTab="qtpp" autoLoadProject /></RequireProduct>} />
-            <Route path="/cmas-cpps" element={<RequireProduct><WorkspaceView initialTab="params" autoLoadProject /></RequireProduct>} />
-            <Route path="/risk" element={<RequireProduct><WorkspaceView initialTab="risk" autoLoadProject /></RequireProduct>} />
-            <Route path="/doe-studies" element={<RequireProduct><WorkspaceView initialTab="doe" autoLoadProject /></RequireProduct>} />
-            <Route path="/reports" element={<RequireProduct><WorkspaceView initialTab="report" autoLoadProject /></RequireProduct>} />
+            <Route path="/studies/:studyId/factor-response-analysis" element={<RequireAuth><FactorResponseAnalysisPage /></RequireAuth>} />
+            <Route path="/analysis" element={<RequireAuth><FactorResponseAnalysisPage /></RequireAuth>} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/" element={<RequireAuth><WorkspaceView /></RequireAuth>} />
+            <Route path="/process-flow" element={<RequireAuth><RequireProduct><WorkspaceView initialTab="flow" autoLoadProject /></RequireProduct></RequireAuth>} />
+            <Route path="/qtpp-cqas" element={<RequireAuth><RequireProduct><WorkspaceView initialTab="qtpp" autoLoadProject /></RequireProduct></RequireAuth>} />
+            <Route path="/cmas-cpps" element={<RequireAuth><RequireProduct><WorkspaceView initialTab="params" autoLoadProject /></RequireProduct></RequireAuth>} />
+            <Route path="/risk" element={<RequireAuth><RequireProduct><WorkspaceView initialTab="risk" autoLoadProject /></RequireProduct></RequireAuth>} />
+            <Route path="/doe-studies" element={<RequireAuth><RequireProduct><WorkspaceView initialTab="doe" autoLoadProject /></RequireProduct></RequireAuth>} />
+            <Route path="/reports" element={<RequireAuth><RequireProduct><WorkspaceView initialTab="report" autoLoadProject /></RequireProduct></RequireAuth>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </ErrorBoundary>
